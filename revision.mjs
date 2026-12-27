@@ -4,7 +4,7 @@ import fs from "node:fs";
 fs.mkdirSync("test-results", { recursive: true });
 const browser = await chromium.launch({ channel: "msedge" });
 try {
-  const base = "http://127.0.0.1:18681";
+  const base = "http://127.0.0.1:" + (process.env.JULEPIN_TEST_PORT || "18681");
   const host = await browser.newPage({
     viewport: { width: 1366, height: 768 },
   });

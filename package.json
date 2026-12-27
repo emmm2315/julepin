@@ -6,7 +6,8 @@
   "scripts": {
     "test": "go test -tags nomsgpack ./...",
     "build": "vue-tsc --noEmit && vite build",
-    "dev": "vite"
+    "dev": "vite",
+    "test:ui": "node --test review.mjs && node walkthrough.mjs && node revision.mjs && node flow.mjs"
   },
   "keywords": [],
   "author": "",

@@ -19,7 +19,7 @@ import (
 	"strings"
 )
 
-//go:embed dist
+//go:embed dist/*
 var web embed.FS
 
 type Record struct {
@@ -282,6 +282,9 @@ func router(db *gorm.DB) *gin.Engine {
 	return r
 }
 func main() {
+	if _, err := web.ReadFile("dist/index.html"); err != nil {
+		log.Fatal("缺少网页资源，请先运行 npm run build 再构建 Go 程序")
+	}
 	dsn := os.Getenv("JULEPIN_DSN")
 	if dsn == "" {
 		log.Fatal("JULEPIN_DSN required")

@@ -7,7 +7,7 @@ const h = await browser.newPage({ viewport: { width: 1366, height: 768 } }),
     viewport: { width: 390, height: 844 },
     isMobile: true,
   });
-const base = "http://127.0.0.1:18681";
+const base = "http://127.0.0.1:" + (process.env.JULEPIN_TEST_PORT || "18681");
 fs.mkdirSync("test-results", { recursive: true });
 for (const p of [h, m]) {
   p.setDefaultTimeout(5500);

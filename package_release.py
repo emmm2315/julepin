@@ -15,5 +15,5 @@ def pack(name,paths):
         print(target,len(z.namelist()),target.stat().st_size)
 common=[root/f for f in ['启动聚乐拼.cmd','停止聚乐拼.cmd','使用说明.txt','start.ps1','stop.ps1','portable/db.ps1']]
 pack('聚乐拼-Windows-x64.zip',common+[root/'julepin.exe',root/'portable/package',root/'public/licenses'])
-pack('聚乐拼-源码.zip',common+[root/f for f in ['.gitignore','README.md','package_release.py','go.mod','go.sum','index.html','package.json','package-lock.json','vite.config.ts','tsconfig.json','src','public','dist/.keep','flow.mjs','restart.mjs','revision.mjs','walkthrough.mjs']]+list(root.glob('*.go')))
+pack('聚乐拼-源码.zip',common+[root/f for f in ['.gitignore','README.md','package_release.py','go.mod','go.sum','index.html','package.json','package-lock.json','vite.config.ts','tsconfig.json','src','public','dist/.keep','flow.mjs','restart.mjs','revision.mjs','walkthrough.mjs','review.mjs']]+list(root.glob('*.go')))
 

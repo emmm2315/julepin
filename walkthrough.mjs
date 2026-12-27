@@ -14,7 +14,9 @@ try {
       path: "test-results/demo-" + n + ".png",
       animations: "disabled",
     });
-  await h.goto("http://127.0.0.1:18681/host");
+  await h.goto(
+    "http://127.0.0.1:" + (process.env.JULEPIN_TEST_PORT || "18681") + "/host",
+  );
   await click("载入五人示例");
   await h.locator("svg.connector").waitFor();
   await snap("ticket");
