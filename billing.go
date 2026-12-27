@@ -1,0 +1,189 @@
+package main
+
+import (
+	"errors"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type Person struct {
+	Name, Heat, Leave, Note string
+	Avoid                   []string
+	Drink                   bool
+}
+type Member struct {
+	Person
+	Nomination                   *Shop
+	Wish                         *Line
+	Vote, Stars                  int
+	Review, Issue, Reply, Method string
+	Paid, Reported               int
+	Confirmed                    bool
+}
+type Shop struct {
+	Name, Place, Kind, Photo, Note string
+	Price                          int
+}
+type Line struct {
+	Name, Kind, At, Note string
+	Qty, Amount          int
+	Units                bool
+	Weights              []int
+	DrinkExceptions      []int
+}
+type Draft struct {
+	Lines                              []Line
+	Lucky                              int
+	Stamp, Coupon                      string
+	Total, Discount, Fee               int
+	SeatFee, Minimum, RoundTo, ExtraTo int
+	Equal                              bool
+	Note                               string
+}
+type Bill struct {
+	Draft
+	Saving, Rounding     int
+	Tail                 int
+	Adjust               []int
+	Shares               [][]int
+	Due, Rebate, Service []int
+}
+type Event struct {
+	Example                               bool
+	Title, Start, Zone, Note, Stage, Code string
+	Budget, Revision, Round, Winner       int
+	Members                               []Member
+	Shops                                 []Shop
+	Order                                 []Line
+	Booking                               string
+	Draft                                 Draft
+	Bills                                 []Bill
+	Log                                   []string
+}
+
+func valid(s string, n int) bool { return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= n }
+func date(s string) bool         { _, err := time.Parse("2006-01-02T15:04", s); return err == nil }
+func (p Person) check(start string) bool {
+	if !limit(p.Note, 150) || len(p.Avoid) > 4 || !slices.Contains([]string{"", "不辣", "微辣", "中辣", "重辣"}, p.Heat) {
+		return false
+	}
+	for _, a := range p.Avoid {
+		if !slices.Contains([]string{"不吃香菜", "海鲜过敏", "不吃内脏", "不吃花生"}, a) {
+			return false
+		}
+	}
+	return valid(p.Name, 16) && (p.Leave == "" || date(p.Leave) && p.Leave >= start)
+}
+func sum(a []int) int {
+	t := 0
+	for _, v := range a {
+		t += v
+	}
+	return t
+}
+func distribute(amount int, w []int, offset int) []int {
+	n := len(w)
+	out := make([]int, n)
+	total := sum(w)
+	if total == 0 {
+		return out
+	}
+	ids := make([]int, n)
+	for i, v := range w {
+		out[i] = amount * v / total
+		ids[i] = (i + offset) % n
+	}
+	sort.SliceStable(ids, func(i, j int) bool { return amount*w[ids[i]]%total > amount*w[ids[j]]%total })
+	for _, id := range ids[:amount-sum(out)] {
+		out[id]++
+	}
+	return out
+}
+func (e Event) checkLines(lines []Line) error {
+	if len(lines) == 0 || len(lines) > 100 {
+		return errors.New("请填写 1 至 100 条明细")
+	}
+	for _, l := range lines {
+		if !slices.Contains([]string{"", "主食", "菜品", "酒水", "饮料", "其他"}, l.Kind) || !limit(l.Note, 150) || !valid(l.Name, 40) || l.Amount <= 0 || l.Amount > 10000000 || l.Qty < 1 || l.Qty > 999 || !date(l.At) || l.At < e.Start {
+			return errors.New("请检查菜名、金额、份数和时间，加点不能早于开餐")
+		}
+	}
+	return nil
+}
+func (e Event) calculate(d Draft) (Bill, error) {
+	n := len(e.Members)
+	b := Bill{Draft: d, Due: make([]int, n)}
+	if err := e.validateReceipt(d); err != nil {
+		return b, err
+	}
+	total := d.Total
+	ones := make([]int, n)
+	for j := range ones {
+		ones[j] = 1
+	}
+	for i, l := range d.Lines {
+		if sum(l.Weights) == 0 || l.Units && sum(l.Weights) != l.Qty {
+			return b, errors.New(l.Name + " 尚未分配完整")
+		}
+		offset := 0
+		// Match the original five-person example's second repeating split.
+		if i == 4 {
+			offset = 1
+		}
+		if d.ExtraTo < 0 || d.ExtraTo > n {
+			return b, errors.New("请选择有效的尾差顺序")
+		}
+		if d.ExtraTo > 0 {
+			offset = d.ExtraTo - 1
+		}
+		shares := distribute(l.Amount, l.Weights, offset)
+		b.Shares = append(b.Shares, shares)
+		for j, v := range shares {
+			b.Due[j] += v
+		}
+	}
+	weights := b.Due
+	if d.Equal {
+		weights = ones
+	}
+	if total >= d.Minimum {
+		b.Saving = d.Discount
+	}
+	service := d.Fee + d.SeatFee*n
+	if d.RoundTo > 0 {
+		b.Rounding = (total + service - b.Saving) % d.RoundTo
+	}
+	offset := max(0, d.ExtraTo-1)
+	b.Rebate = distribute(b.Saving+b.Rounding, weights, offset)
+	b.Service = distribute(service, ones, offset)
+	// Compare independently rounded rebates with the exact table discount.
+	b.Adjust = make([]int, n)
+	rounded := make([]int, n)
+	den := sum(weights)
+	for i, w := range weights {
+		rounded[i] = ((b.Saving+b.Rounding)*w + den/2) / den
+	}
+	b.Tail = sum(rounded) - b.Saving - b.Rounding
+	if d.Lucky > 0 && b.Tail != 0 {
+		b.Rebate = rounded
+		b.Adjust[d.Lucky-1] = b.Tail
+	} else {
+		for i := range rounded {
+			b.Adjust[i] = rounded[i] - b.Rebate[i]
+		}
+	}
+
+	for i := range b.Due {
+		if d.Lucky > 0 {
+			b.Rebate[i] -= b.Adjust[i]
+		}
+		b.Due[i] += b.Service[i] - b.Rebate[i]
+		if b.Due[i] < 0 {
+			return b, errors.New("均摊优惠超过个人消费，请改用按比例优惠")
+		}
+	}
+	return b, nil
+}

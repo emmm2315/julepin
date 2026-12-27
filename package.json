@@ -1,0 +1,33 @@
+{
+  "name": "julepin",
+  "version": "1.0.0",
+  "description": "聚乐拼 · 多人聚餐与分账",
+  "private": true,
+  "scripts": {
+    "test": "go test -tags nomsgpack ./...",
+    "build": "vue-tsc --noEmit && vite build",
+    "dev": "vite"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "lucide-react": "^1.96.0",
+    "lucide-vue-next": "^1.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vue-tsc": "^3.4.5"
+  }
+}

@@ -1,0 +1,431 @@
+<script setup lang="ts">
+import { ref, computed, watch } from "vue";
+import {
+  clone,
+  excluded,
+  money,
+  sum,
+  type Line,
+  type Party,
+  type Draft,
+} from "./shared";
+import Ticket from "./Ticket.vue";
+import Allocation from "./Allocation.vue";
+import Fees from "./Fees.vue";
+import Settlement from "./Settlement.vue";
+import Money from "./Money.vue";
+const props = defineProps<{ e: Party; busy: boolean }>();
+const emit = defineEmits<{ send: [op: string, data?: object] }>();
+const party = props.e;
+const fees = ref(false);
+watch(fees, () => window.scrollTo(0, 0));
+const fresh = (): Line => ({
+  Name: "",
+  Qty: 1,
+  Amount: 0,
+  Kind: "菜品",
+  At: party.Start,
+  Note: "",
+  Units: false,
+  Weights: [],
+});
+const order = party.Stage === "点菜";
+const draft = ref<Draft>(
+  party.Draft.Lines
+    ? clone(party.Draft)
+    : {
+        Lines: clone(party.Order || [fresh()]),
+        Minimum: 0,
+        SeatFee: 0,
+        RoundTo: 0,
+        ExtraTo: 0,
+        Total: 0,
+        Discount: 0,
+        Fee: 0,
+        Equal: false,
+        Note: "",
+      },
+);
+const d = draft;
+const sample = ref(!!party.Example);
+function demoReceipt() {
+  sample.value = true;
+  d.value.Total = 37800;
+  d.value.Lines = clone(sampleTicket);
+  d.value.Lines[3].Amount = 7800;
+  undo.value = undefined;
+}
+const sampleTicket: Line[] = party.Example
+  ? clone(party.Order)
+  : [
+      "三味鸳鸯锅底",
+      "雪花肥牛",
+      "手打黑虎虾滑",
+      "精酿啤酒",
+      "鲜榨西瓜汁",
+      "红糖糍粑",
+    ].map((Name, i) => ({
+      ...fresh(),
+      Name,
+      Kind: i === 3 ? "酒水" : "菜品",
+      Qty: [1, 2, 1, 4, 1, 1][i],
+      Amount: [6800, 11600, 5200, 7600, 3800, 2800][i],
+    }));
+function conflicts(l: Line) {
+  return party.Members.flatMap((m) =>
+    (m.Avoid || [])
+      .filter((t) =>
+        t === "海鲜过敏"
+          ? /[虾蟹贝鱼蚝]/.test(l.Name)
+          : l.Name.includes(t.replace("不吃", "")),
+      )
+      .map((t) => m.Name + " · " + t),
+  ).join("，");
+}
+const table = ref(""),
+  guests = ref(party.Members.length),
+  arrival = ref(party.Start);
+const booking = ref(""),
+  editing = ref(false),
+  undo = ref<Line[]>();
+const cacheKey = "jlp:" + party.ID + ":" + party.Stage;
+const cache = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+const restored = ref(false);
+if (
+  (order || party.Stage === "核票" || party.Stage === "分账") &&
+  cache &&
+  (cache.rev === party.Revision || order)
+) {
+  d.value = cache.d;
+  table.value = cache.table;
+  guests.value = cache.guests;
+  arrival.value = cache.arrival;
+  booking.value = cache.booking;
+  sample.value = cache.sample;
+  restored.value = true;
+}
+if (["点菜", "核票", "分账"].includes(party.Stage))
+  watch(
+    [d, table, guests, arrival, booking, sample],
+    () => {
+      sessionStorage.setItem(
+        cacheKey,
+        JSON.stringify({
+          rev: props.e.Revision,
+          d: d.value,
+          table: table.value,
+          guests: guests.value,
+          arrival: arrival.value,
+          booking: booking.value,
+          sample: sample.value,
+        }),
+      );
+    },
+    { deep: true },
+  );
+const arrivalWrong = computed(
+  () => arrival.value.slice(0, 10) !== party.Start.slice(0, 10),
+);
+const rowKeys = new WeakMap<Line, number>();
+let nextKey = 0;
+function rowKey(l: Line) {
+  if (!rowKeys.has(l)) rowKeys.set(l, ++nextKey);
+  return rowKeys.get(l);
+}
+const amount = (l: Line) => l.Amount * (order ? l.Qty : 1);
+const total = computed(() => sum(d.value.Lines.map(amount)));
+const over = computed(() => total.value - party.Budget * party.Members.length);
+function remove(i: number) {
+  undo.value = clone(d.value.Lines);
+  d.value.Lines.splice(i, 1);
+}
+function reset(l: Line) {
+  l.Units = false;
+  l.Weights = party.Members.map((m, i) => (excluded(l, m, i) ? 0 : 1));
+}
+function save() {
+  if (order)
+    emit("send", "order", {
+      Order: d.value.Lines.map((l) => ({ ...l, Amount: amount(l) })),
+      Reservation: {
+        Table: table.value,
+        Guests: guests.value,
+        Arrival: arrival.value,
+        Note: booking.value,
+      },
+    });
+  else {
+    for (const l of d.value.Lines) {
+      if (l.Weights?.length !== party.Members.length) {
+        reset(l);
+        continue;
+      }
+      l.Weights = l.Weights.map((w, i) =>
+        excluded(l, party.Members[i], i) ? 0 : w,
+      );
+      if (l.Units && sum(l.Weights) > l.Qty) l.Weights = l.Weights.map(() => 0);
+      if (!l.Units && !sum(l.Weights)) reset(l);
+    }
+    if (d.value.Coupon === "满 350 打 8.8 折")
+      d.value.Discount = Math.round(d.value.Total * 0.12);
+    if (d.value.Coupon === "团购立减券")
+      d.value.Discount = Math.min(d.value.Total, 3000);
+    emit("send", "receipt", { Draft: d.value });
+  }
+}
+watch(
+  () => props.e.Bills?.length,
+  () => {
+    d.value = clone(props.e.Draft);
+    fees.value = false;
+    editing.value = false;
+  },
+);
+function cancel() {
+  d.value = clone(props.e.Draft);
+  fees.value = false;
+  editing.value = false;
+}
+function submit(action: string, text = "") {
+  emit("send", action, { Draft: d.value, Text: text });
+}
+</script>
+<template>
+  <p v-if="restored" class="draft-banner" role="status">
+    已恢复此标签页的未提交草稿
+    <button type="button" class="text" @click="restored = false">知道了</button>
+  </p>
+  <form v-if="order" @submit.prevent="save" class="grid">
+    <section>
+      <div class="row">
+        <h2>{{ order ? "共享点菜" : "核对小票" }}</h2>
+        <button
+          class="end"
+          type="button"
+          v-if="undo"
+          @click="
+            d.Lines = undo;
+            undo = undefined;
+          "
+        >
+          撤销删除
+        </button>
+      </div>
+      <p>
+        {{
+          order
+            ? "按单价和份数自动计算小计。"
+            : "行金额是该项总价，调整份数不会改变行金额。"
+        }}
+      </p>
+      <template v-if="order" v-for="m in e.Members"
+        ><div v-if="m.Wish" class="entry">
+          <div>
+            {{ m.Name }} 想吃 {{ m.Wish.Name }} × {{ m.Wish.Qty }}
+            <p>{{ m.Wish.Note }}</p>
+          </div>
+          <button
+            type="button"
+            class="end"
+            @click="
+              d.Lines = [
+                ...d.Lines.filter((l) => l.Name || l.Amount || l.Note),
+                clone(m.Wish),
+              ]
+            "
+          >
+            加入订单
+          </button>
+        </div></template
+      >
+      <div class="item" v-for="(l, i) in d.Lines" :key="rowKey(l)">
+        <p
+          class="warn"
+          v-if="sample && l.Name === '精酿啤酒' && l.Amount === 7800"
+        >
+          模拟识别有误 · 原票酒水 76 元，请核对
+        </p>
+        <p v-if="conflicts(l)" class="warn">
+          菜名匹配到忌口 · {{ conflicts(l) }}，请向店员核实
+        </p>
+        <div class="row">
+          <b>明细 {{ i + 1 }}　{{ money(amount(l)) }}</b
+          ><button class="end text" type="button" @click="remove(i)">
+            删除
+          </button>
+        </div>
+        <div class="cols">
+          <label
+            >菜名<input required maxlength="40" v-model.trim="l.Name" /></label
+          ><label
+            >分类<select v-model="l.Kind">
+              <option v-for="v in ['菜品', '主食', '酒水', '饮料', '其他']">
+                {{ v }}
+              </option>
+            </select></label
+          >
+          <label
+            >份数<input
+              type="number"
+              required
+              min="1"
+              max="999"
+              v-model.number="l.Qty" /></label
+          ><label
+            >{{ order ? "单价" : "行金额" }}（元）<Money v-model="l.Amount"
+          /></label>
+          <label
+            >加点时间<input
+              type="datetime-local"
+              required
+              :min="e.Start"
+              v-model="l.At" /></label
+          ><label
+            >做法与备注<input
+              maxlength="150"
+              v-model="l.Note"
+              placeholder="例如，免辣"
+          /></label>
+        </div>
+        <p
+          class="field-error"
+          v-if="e.Members.every((m) => excluded(l, m) && l.Kind !== '酒水')"
+        >
+          没有符合条件的成员，请核对分类、时间或删除该项。
+        </p>
+        <p class="field-error" v-if="amount(l) > 10000000">
+          单行合计不可超过 10 万元
+        </p>
+        <p v-for="m in e.Members" class="warn">
+          {{
+            excluded(l, m)
+              ? m.Name + " · " + excluded(l, m) + "，不参与分摊"
+              : ""
+          }}
+        </p>
+      </div>
+      <button type="button" class="full" @click="d.Lines.push(fresh())">
+        ＋ 新增明细
+      </button>
+    </section>
+    <aside>
+      <section>
+        <h2>{{ e.Shops[e.Winner].Name }}</h2>
+        <p>{{ e.Shops[e.Winner].Place }}</p>
+        <template v-if="order"
+          ><label
+            >包间或桌号<input
+              maxlength="40"
+              v-model="table"
+              placeholder="选填" /></label
+          ><label
+            >订位人数<input
+              type="number"
+              :min="e.Members.length"
+              max="100"
+              required
+              v-model.number="guests" /></label
+          ><label
+            >预计到店<input
+              type="datetime-local"
+              required
+              v-model="arrival" /></label
+          ><label
+            >订位备注<input
+              maxlength="150"
+              v-model="booking"
+              placeholder="例如，靠窗、有儿童椅"
+          /></label>
+          <p class="field-error" v-if="guests < e.Members.length">
+            已有 {{ e.Members.length }} 人参加，请增加订位人数。
+          </p>
+          <p class="field-error" v-if="arrivalWrong">
+            到店日期应与聚会日期相同。
+          </p>
+          <p v-if="guests > e.Members.length">
+            多订 {{ guests - e.Members.length }} 位，餐位费仍按
+            {{ e.Members.length }} 名实际成员计算。
+          </p></template
+        >
+        <div class="entry">
+          明细合计 <b class="end">{{ money(total) }}</b>
+        </div>
+        <div v-if="order" class="tip">
+          {{ over > 0 ? "超预算" : "剩余预算" }} {{ money(Math.abs(over)) }}
+        </div>
+        <button
+          class="primary full"
+          :disabled="
+            busy ||
+            !d.Lines.length ||
+            (order && (arrivalWrong || guests < e.Members.length)) ||
+            d.Lines.some(
+              (l) =>
+                amount(l) > 10000000 ||
+                e.Members.every((m) => excluded(l, m) && l.Kind !== '酒水'),
+            ) ||
+            (!order && (total !== d.Total || d.Discount > d.Total))
+          "
+        >
+          {{ order ? "保存订单并核票" : "确认小票并分账" }}
+        </button>
+      </section>
+      <section>
+        <h2>全桌饮食要求</h2>
+        <div class="entry" v-for="m in e.Members">
+          <div>
+            {{ m.Name }} · {{ m.Heat }}
+            <p>
+              {{
+                [...m.Avoid, m.Note, m.Drink ? "" : "不喝酒"]
+                  .filter(Boolean)
+                  .join("、")
+              }}
+            </p>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </form>
+  <Ticket
+    v-else-if="e.Stage === '核票'"
+    :d="d"
+    :sample="sample"
+    :sampleTicket="sampleTicket"
+    :e="e"
+    :busy="busy"
+    @demo="demoReceipt"
+    @save="save"
+  />
+  <template v-else-if="e.Stage === '分账' || editing">
+    <div v-show="!fees">
+      <Allocation
+        :e="e"
+        :d="d"
+        :editing="editing"
+        :busy="busy"
+        @cancel="cancel"
+        @save="submit('draft')"
+        @back="submit('recheck')"
+        @next="fees = true"
+      />
+    </div>
+    <Fees
+      v-if="fees"
+      :e="e"
+      :d="d"
+      :editing="editing"
+      :busy="busy"
+      @save="submit('draft')"
+      @back="fees = false"
+      @publish="submit('publish', $event)"
+    />
+  </template>
+  <Settlement
+    v-else
+    :e="e"
+    :busy="busy"
+    @send="(op, data) => emit('send', op, data)"
+    @edit="editing = true"
+  />
+</template>

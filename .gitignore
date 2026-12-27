@@ -1,0 +1,10 @@
+node_modules/
+dist/*
+!dist/.keep
+portable/*
+!portable/db.ps1
+*.exe
+*.zip
+.env
+test-results/
+
