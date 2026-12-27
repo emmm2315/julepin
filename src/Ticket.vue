@@ -100,6 +100,7 @@ function show(i: number) {
   index.value = i;
   edit.value = clone(
     p.d.Lines[i] || {
+      Source: 0,
       Name: "",
       Qty: 1,
       Amount: 0,

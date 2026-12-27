@@ -131,12 +131,64 @@ defineExpose({
   },
 });
 
+// Old tabs predate stable receipt IDs. In the split step, the server has
+// already verified the immutable rows, so only carry over allocation changes.
+function restoreCachedDraft(saved: Draft, wasSample: boolean): Draft {
+  if (order || saved.Lines.every((l) => l.Source !== undefined)) return saved;
+  if (split) {
+    const latest = party.Draft;
+    if (
+      latest.Lines.length !== saved.Lines.length ||
+      latest.Lines.some((l, i) => {
+        const old = saved.Lines[i];
+        return (
+          l.Name !== old.Name ||
+          l.At !== old.At ||
+          l.Kind !== old.Kind ||
+          l.Qty !== old.Qty ||
+          l.Amount !== old.Amount
+        );
+      })
+    ) {
+      conflict.value = true;
+      return saved;
+    }
+    return {
+      ...clone(latest),
+      ...saved,
+      Sample: latest.Sample,
+      Lines: latest.Lines.map((line, i) => {
+        const old = saved.Lines[i];
+        return {
+          ...line,
+          Weights: old.Weights,
+          Units: old.Units,
+          DrinkExceptions: old.DrinkExceptions,
+        };
+      }),
+    };
+  }
+  const source = wasSample ? sampleTicket : party.Order;
+  const used = new Set(saved.Lines.map((l) => l.Source));
+  for (const row of saved.Lines) {
+    if (row.Source !== undefined) continue;
+    const matches = source.filter(
+      (l) => !used.has(l.Source) && l.Name === row.Name && l.At === row.At,
+    );
+    const match =
+      matches.find((l) => l.Amount === row.Amount && l.Qty === row.Qty) ||
+      matches[0];
+    row.Source = match?.Source || 0;
+    used.add(row.Source);
+  }
+  return saved;
+}
 if (
   (order || party.Stage === "核票" || party.Stage === "分账") &&
   cache &&
   (cache.rev === party.Revision || order || (split && cache.base))
 ) {
-  d.value = cache.d;
+  d.value = restoreCachedDraft(cache.d, cache.sample);
   if (split && cache.base) base.value = cache.base;
   reconcile();
   table.value = cache.table;

@@ -468,3 +468,33 @@ test("HE11: financial controls and per-person details fit small viewports", asyn
   await first.locator("summary").click();
   assert(await first.getByText(/餐品小计/).isVisible());
 });
+
+test("Upgrade: old tab drafts keep receipt edits and allocations", async (t) => {
+  const h = await page(t),
+    id = await sample(h);
+  const legacy = async (stage) =>
+    h.evaluate(
+      ({ key }) => {
+        const entry = JSON.parse(sessionStorage.getItem(key));
+        delete entry.base;
+        delete entry.d.Sample;
+        for (const row of entry.d.Lines) delete row.Source;
+        sessionStorage.setItem(key, JSON.stringify(entry));
+      },
+      { key: "jlp:" + id + ":" + stage },
+    );
+  await click(h, "按原票修正酒水为 ¥76");
+  await legacy("核票");
+  await h.reload();
+  await click(h, "确认小票并分账");
+  await editShare(h, 0, 4);
+  await legacy("分账");
+  await h.reload();
+  await save(h);
+  const { Draft } = await read(h, id);
+  assert.deepEqual(Draft.Lines[0].Weights, [1, 1, 1, 1, 0]);
+  assert.deepEqual(
+    Draft.Lines.map((l) => l.Source),
+    [1, 2, 3, 4, 5, 6],
+  );
+});
