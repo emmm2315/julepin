@@ -50,13 +50,14 @@ type View struct {
 func view(e Event, id uint, me int) View {
 	if me != 0 {
 		e.Code = ""
+		e.Candidates = nil
 		e.Order = nil
 		e.Draft = Draft{}
 		e.Log = nil
 		e.Ledger = nil
 		for i, m := range e.Members {
 			if i != me {
-				e.Members[i] = Member{Person: Person{Name: m.Name}, Vote: m.Vote, Stars: m.Stars, Review: m.Review}
+				e.Members[i] = Member{Person: Person{Name: m.Name}, Vote: m.Vote, Skipped: m.Skipped, Stars: m.Stars, Review: m.Review}
 			}
 		}
 		for _, b := range e.Bills {

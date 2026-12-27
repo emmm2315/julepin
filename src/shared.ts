@@ -9,6 +9,7 @@ export type Profile = {
 export type Member = Profile & {
   Nomination: Shop | null;
   Wish: Line | null;
+  Skipped: boolean;
   Vote: number;
   Issue: string;
   Reply: string;

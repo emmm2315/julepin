@@ -403,8 +403,18 @@ function Member() {
             <h2>第 {e.Round} 轮 · 想吃哪家？</h2>
             <p>
               已投票 {e.Members.filter((x) => x.Vote).length} /{" "}
-              {e.Members.length} · 左右滑动查看餐厅
+              {e.Members.filter((x) => !x.Skipped).length} · 左右滑动查看餐厅
             </p>
+            {e.Members.some((x) => x.Skipped) && (
+              <p className="tip">
+                {m.Skipped
+                  ? "你已暂时跳过本轮，锁店前仍可投票。"
+                  : e.Members.filter((x) => x.Skipped)
+                      .map((x) => x.Name)
+                      .join("、") + " 已跳过本轮。"}
+                就餐和分账资格不变。
+              </p>
+            )}
             <div
               className="carousel"
               onPointerDown={(ev) => {
@@ -467,6 +477,15 @@ function Member() {
             <p>
               {e.Shops[e.Winner].Place}　{e.Booking}
             </p>
+            {e.Members.some((x) => x.Skipped) && (
+              <p>
+                本轮未投票 ·{" "}
+                {e.Members.filter((x) => x.Skipped)
+                  .map((x) => x.Name)
+                  .join("、")}
+                ，仍参与就餐。
+              </p>
+            )}
             {!b && <p>正在{e.Stage}，账单发布后可在这里核对。</p>}
           </section>
         )}

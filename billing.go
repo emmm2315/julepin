@@ -15,6 +15,7 @@ type Person struct {
 	Drink                   bool
 }
 type Member struct {
+	Skipped bool
 	Person
 	Nomination                   *Shop
 	Wish                         *Line
@@ -54,6 +55,7 @@ type Bill struct {
 	Due, Rebate, Service []int
 }
 type Event struct {
+	Candidates                            []Shop
 	Ledger                                []PaymentEntry
 	Example                               bool
 	Title, Start, Zone, Note, Stage, Code string

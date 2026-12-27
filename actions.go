@@ -56,6 +56,7 @@ func (e *Event) apply(action string, x Input, me int) error {
 			return bad
 		}
 		m.Vote = x.Value
+		m.Skipped = false
 	case "confirm", "transfer", "dispute":
 		if s != "结算" || m.Issue != "" {
 			return bad
@@ -129,8 +130,36 @@ func (e *Event) apply(action string, x Input, me int) error {
 				seen[strings.ToLower(strings.TrimSpace(v.Name))] = true
 			}
 			e.Shops = x.Shops
-			e.Round = 1
+			e.Candidates = x.Shops
+			e.Round++
 			e.Stage = "投票"
+		case "skip":
+			if s != "投票" || x.Round != e.Round || x.Index <= 0 || x.Index >= len(e.Members) || e.Members[x.Index].Vote != 0 || x.Value < 0 || x.Value > 1 {
+				return bad
+			}
+			pending := &e.Members[x.Index]
+			if (x.Value == 1) == pending.Skipped {
+				return bad
+			}
+			pending.Skipped = x.Value == 1
+			label := "恢复投票"
+			if pending.Skipped {
+				label = "跳过投票"
+			}
+			e.Log = append(e.Log, fmt.Sprintf("第 %d 轮 · %s %s", e.Round, pending.Name, label))
+		case "reopen":
+			if s != "投票" {
+				return bad
+			}
+			for i := range e.Members {
+				e.Members[i].Skipped = false
+				e.Members[i].Vote = 0
+			}
+			if len(e.Candidates) > 0 {
+				e.Shops = e.Candidates
+			}
+			e.Log = append(e.Log, fmt.Sprintf("撤回第 %d 轮投票，重新开放邀请", e.Round))
+			e.Stage = "邀请"
 		case "lock", "runoff":
 			if s != "投票" {
 				return bad
@@ -138,11 +167,17 @@ func (e *Event) apply(action string, x Input, me int) error {
 			counts := make([]int, len(e.Shops))
 			top := 0
 			for _, p := range e.Members {
+				if p.Skipped {
+					continue
+				}
 				if p.Vote == 0 {
 					return errors.New("还有成员未投票")
 				}
 				counts[p.Vote-1]++
 				top = max(top, counts[p.Vote-1])
+			}
+			if top == 0 {
+				return errors.New("至少需要一张有效票")
 			}
 			var winners []Shop
 			for i, v := range counts {
@@ -159,6 +194,7 @@ func (e *Event) apply(action string, x Input, me int) error {
 				e.Shops = winners
 				for i := range e.Members {
 					e.Members[i].Vote = 0
+					e.Members[i].Skipped = false
 				}
 			} else {
 				if len(winners) > 1 {

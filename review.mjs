@@ -279,3 +279,48 @@ test("HE05: unrelated updates keep input; balance changes require acknowledgemen
   await waitModalClose(h);
   assert.equal((await read(h, id)).Members[0].Paid, 900);
 });
+
+test("HE03: missing voters can return or skip without losing their seats", async (t) => {
+  const { h, m, id, url, send } = await party(t);
+  await send(h, "start", {
+    Shops: [
+      { Name: "甲店", Price: 8800 },
+      { Name: "乙店", Price: 6800 },
+    ],
+  });
+  await send(h, "vote", { Value: 1 });
+  await h.goto(url);
+  await click(h, "跳过本轮");
+  await click(h, "取消");
+  assert(await h.getByRole("button", { name: "等待全员投票" }).isDisabled());
+  await click(h, "跳过本轮");
+  await click(h, "确认跳过");
+  await h.getByRole("button", { name: "锁定餐厅" }).waitFor();
+  await m.goto(base + "/m/" + id);
+  await m.getByText(/你已暂时跳过本轮/).waitFor();
+  await click(m, "投给这家");
+  await m.getByText("已选这家").waitFor();
+  await h.reload();
+  await click(h, "退回邀请");
+  await click(h, "清票并退回邀请");
+  await h.getByText("候选餐厅", { exact: true }).waitFor();
+  assert.equal(await h.getByLabel("店名").first().inputValue(), "甲店");
+  await click(h, "开始投票");
+  await h.getByText(/第 2 轮/).waitFor();
+  await send(h, "vote", { Value: 2 });
+  await h.reload();
+  await click(h, "跳过本轮");
+  await click(h, "确认跳过");
+  await h.getByText("恢复投票", { exact: true }).waitFor();
+  await shot(h, "abstain");
+  await click(h, "恢复投票");
+  await h.getByRole("button", { name: "等待全员投票" }).waitFor();
+  await click(h, "跳过本轮");
+  await click(h, "确认跳过");
+  await click(h, "锁定餐厅");
+  await h.getByText("共享点菜", { exact: true }).waitFor();
+  const v = await read(h, id);
+  assert.equal(v.Winner, 1);
+  assert.equal(v.Members.length, 2);
+  assert.equal(v.Members[1].Vote, 0);
+});

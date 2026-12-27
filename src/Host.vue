@@ -31,6 +31,7 @@ import {
   type Party,
   type Shop,
 } from "./shared";
+import Modal from "./Modal.vue";
 import Money from "./Money.vue";
 import Accounts from "./Accounts.vue";
 const retryDraft = ref(false),
@@ -115,6 +116,30 @@ const step = computed(() =>
   ["邀请", "投票", "点菜 核票", "分账", "结算 归档"].findIndex((s) =>
     s.includes(e.value?.Stage || "邀请"),
   ),
+);
+const voteDialog = ref<"reopen" | "skip" | "">("");
+const pendingSeat = ref(0);
+const waiting = computed(
+  () => e.value?.Members.filter((m) => !m.Vote && !m.Skipped) || [],
+);
+function voteDecision() {
+  if (!e.value || !voteDialog.value) return;
+  const action = voteDialog.value;
+  voteDialog.value = "";
+  send(action, { Index: pendingSeat.value, Value: 1, Round: e.value.Round });
+}
+watch(
+  () => e.value?.Stage,
+  (stage, prior) => {
+    if (
+      stage === "邀请" &&
+      e.value?.Shops?.length &&
+      (prior === "投票" || !sessionStorage.getItem(shopKey))
+    ) {
+      shops.value = clone(e.value.Shops);
+    }
+    voteDialog.value = "";
+  },
 );
 const votes = computed(
   () =>
@@ -621,7 +646,23 @@ function reuse() {
           </form>
         </section>
         <section v-else>
-          <h2>第 {{ e.Round }} 轮 · 选店结果</h2>
+          <div class="row">
+            <h2>第 {{ e.Round }} 轮 · 选店结果</h2>
+            <button class="end" :disabled="busy" @click="voteDialog = 'reopen'">
+              退回邀请
+            </button>
+          </div>
+          <p v-if="waiting.length">
+            等待
+            {{
+              waiting.map((m) => m.Name).join("、")
+            }}
+            投票。临时无法投票的成员可在右侧跳过本轮，仍保留就餐资格。
+          </p>
+          <p v-else>
+            本轮有效票 {{ e.Members.filter((m) => m.Vote).length }} 张 · 跳过
+            {{ e.Members.filter((m) => m.Skipped).length }} 人
+          </p>
           <div class="entry" v-for="(s, i) in e.Shops">
             <img :src="photo(s)" alt="" />
             <div>
@@ -633,7 +674,7 @@ function reuse() {
           <div class="actions">
             <a class="btn" :href="'/m/' + id">去投票</a
             ><button
-              :disabled="busy || e.Members.some((m) => !m.Vote)"
+              :disabled="busy || waiting.length > 0"
               class="primary"
               @click="
                 send(
@@ -645,7 +686,7 @@ function reuse() {
               "
             >
               {{
-                e.Members.some((m) => !m.Vote)
+                waiting.length > 0
                   ? "等待全员投票"
                   : votes.filter((n) => n === Math.max(...votes)).length > 1
                     ? "平票，开启加赛"
@@ -716,9 +757,40 @@ function reuse() {
                   }}
                 </p>
               </div>
-              <small class="end">{{
-                e.Stage === "邀请" ? "已填写" : m.Vote ? "已投票" : "待投票"
-              }}</small>
+              <div class="end">
+                <small>{{
+                  e.Stage === "邀请"
+                    ? "已填写"
+                    : m.Vote
+                      ? "已投票"
+                      : m.Skipped
+                        ? "已跳过"
+                        : "待投票"
+                }}</small>
+                <template v-if="e.Stage === '投票' && i > 0 && !m.Vote">
+                  <button
+                    v-if="m.Skipped"
+                    class="text"
+                    :disabled="busy"
+                    @click="
+                      send('skip', { Index: i, Value: 0, Round: e.Round })
+                    "
+                  >
+                    恢复投票
+                  </button>
+                  <button
+                    v-else
+                    class="text"
+                    :disabled="busy"
+                    @click="
+                      pendingSeat = i;
+                      voteDialog = 'skip';
+                    "
+                  >
+                    跳过本轮
+                  </button>
+                </template>
+              </div>
             </div>
             <a class="btn full" v-if="e.Stage === '邀请'" :href="'/m/' + id"
               >修改我的偏好</a
@@ -736,6 +808,33 @@ function reuse() {
         :busy="busy"
         @send="send"
       />
+      <Modal
+        v-if="voteDialog"
+        :title="voteDialog === 'reopen' ? '重新开放邀请？' : '跳过本轮投票？'"
+        @close="voteDialog = ''"
+      >
+        <p v-if="voteDialog === 'reopen'">
+          将清空本轮投票和跳过记录，恢复原候选餐厅。所有成员和偏好都保留，大家可以重新加入、修改偏好，下一轮需重新投票。
+        </p>
+        <p v-else>
+          {{
+            e.Members[pendingSeat].Name
+          }}
+          暂不参与本轮选店。不会替这位成员投票，也不会移出分账。锁店前本人可以直接投票，你也可以恢复其投票资格。
+        </p>
+        <div class="foot">
+          <button @click="voteDialog = ''">取消</button
+          ><button
+            class="primary"
+            :disabled="
+              busy || (voteDialog === 'skip' && !!e.Members[pendingSeat].Vote)
+            "
+            @click="voteDecision"
+          >
+            {{ voteDialog === "reopen" ? "清票并退回邀请" : "确认跳过" }}
+          </button>
+        </div>
+      </Modal>
     </template>
   </main>
 </template>
