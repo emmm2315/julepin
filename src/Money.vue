@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { ref, watch, useId } from "vue";
 const cents = defineModel<number>({ required: true });
 const props = defineProps<{ zero?: boolean }>();
 const issue = ref("");
+const messageId = useId();
 const input = ref<HTMLInputElement>();
 const display = () =>
   cents.value === 0 && !props.zero ? "" : String(cents.value / 100);
@@ -39,7 +40,10 @@ function update(el: HTMLInputElement) {
     :value="raw"
     placeholder="0.00"
     :aria-invalid="!!issue"
+    :aria-describedby="issue ? messageId : undefined"
     @input="update($event.target as HTMLInputElement)"
     @invalid="update($event.target as HTMLInputElement)"
-  /><span v-if="issue" class="field-error" role="alert">{{ issue }}</span>
+  /><span v-if="issue" :id="messageId" class="field-error" role="alert">{{
+    issue
+  }}</span>
 </template>

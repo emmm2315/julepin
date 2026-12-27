@@ -28,7 +28,10 @@ const percent = (i: number) => (100 * gross.value[i]) / props.bill.Total;
           ><span class="end">{{ percent(i).toFixed(1) }}%</span>
         </div>
         <h2>{{ money(bill.Due[i]) }}</h2>
-        <small>省 {{ money(bill.Rebate[i]) }}</small>
+        <small
+          >{{ gross[i] >= bill.Due[i] ? "较菜价少付" : "较菜价多付" }}
+          {{ money(Math.abs(gross[i] - bill.Due[i])) }}</small
+        >
         <div class="seal" v-if="bill.Lucky === i + 1">
           {{ bill.Stamp }}<br />{{ (bill.Adjust?.[i] || 0) > 0 ? "+" : ""
           }}{{ money(bill.Adjust?.[i] || 0) }}

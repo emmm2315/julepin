@@ -366,3 +366,35 @@ test("HE07: adopting a wish once, deliberate quantity changes and deletion are d
   assert.equal(await h.getByLabel("菜名").count(), 1);
   await shot(h, "wish");
 });
+
+test("HE09/16: reveal hidden invalid fees, distinguish savings from net difference", async (t) => {
+  const p = await page(t);
+  await workspace(p);
+  await click(p, "下一步：分摊优惠");
+  await p.getByText("更换优惠", { exact: true }).click();
+  await p.locator("dialog").getByText("团购立减券", { exact: true }).click();
+  await p.getByText("调单价", { exact: true }).click();
+  await click(p, "应用餐位费 ¥7.50");
+  await p.getByText("结账抹零", { exact: true }).click();
+  await p.locator(".cards").waitFor();
+  const panel = await p.locator(".dark").innerText();
+  assert.match(panel, /355.00/);
+  assert.match(panel, /30.50/);
+  assert.match(panel, /较菜价少付 ¥23.00/);
+  const title = p.locator(".options summary");
+  await title.click();
+  const value = p.getByLabel("优惠（元）").first();
+  await value.fill("20.990");
+  await title.click();
+  assert.match(await title.innerText(), /1 处待修正/);
+  await shot(p, "hidden");
+  await click(p, "确认并生成结算账单");
+  await p.locator(".options[open] input:focus").waitFor();
+  assert(await value.evaluate((el) => el === document.activeElement));
+  assert.equal(await p.locator("dialog").count(), 0);
+  await value.fill("20.99");
+  await p.locator(".cards").waitFor();
+  assert.doesNotMatch(await title.innerText(), /待修正/);
+  await click(p, "确认并生成结算账单");
+  await p.getByRole("button", { name: "发布账单" }).waitFor();
+});

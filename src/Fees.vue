@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onUnmounted } from "vue";
+import { computed, ref, watch, onUnmounted, nextTick } from "vue";
 import { Ticket, Utensils, Dices, Coins } from "lucide-vue-next";
 import Modal from "./Modal.vue";
 import Money from "./Money.vue";
@@ -151,8 +151,35 @@ function applySeat(n: number) {
   props.d.SeatFee = n;
   popup.value = "";
 }
+const options = ref<HTMLDetailsElement>();
+const invalidCount = ref(0);
+const net = computed(() =>
+  current.value ? props.d.Total - sum(current.value.Due) : 0,
+);
+function countInvalid() {
+  const fields = options.value?.querySelectorAll("input:invalid") || [];
+  invalidCount.value = fields.length;
+}
+watch(
+  () => props.d,
+  () => nextTick(countInvalid),
+  { deep: true },
+);
+function checkForm() {
+  const invalid =
+    options.value?.querySelector<HTMLInputElement>("input:invalid");
+  if (invalid && options.value) {
+    options.value.open = true;
+    nextTick(() => {
+      invalid.focus();
+      invalid.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+    return false;
+  }
+  return !!form.value?.reportValidity();
+}
 function confirm() {
-  if (form.value?.reportValidity() && current.value) popup.value = "publish";
+  if (checkForm() && current.value) popup.value = "publish";
 }
 </script>
 <template>
@@ -211,14 +238,22 @@ function confirm() {
         <h1>{{ current ? money(sum(current.Due)) : "—" }}</h1>
       </div>
       <div v-if="current">
-        整桌共省
+        优惠及抹零
         <h2>{{ money(current.Saving + current.Rounding) }}</h2>
+        <span v-if="d.Fee || d.SeatFee"
+          >较菜价{{ net >= 0 ? "少付" : "多付" }}
+          {{ money(Math.abs(net)) }}</span
+        >
       </div>
     </section>
   </div>
   <form ref="form" @submit.prevent="preview">
-    <details class="options">
-      <summary>自定义优惠、附加费与收款说明</summary>
+    <details class="options" ref="options" @input="countInvalid">
+      <summary>
+        自定义优惠、附加费与收款说明<span v-if="invalidCount" class="warn">
+          · {{ invalidCount }} 处待修正</span
+        >
+      </summary>
       <div class="cols">
         <label
           >满减门槛（元）<Money
@@ -255,6 +290,14 @@ function confirm() {
       >改账原因<input v-model.trim="reason" maxlength="200" required
     /></label>
   </form>
+  <div v-if="invalidCount" class="field-error row" role="alert">
+    有 {{ invalidCount }} 处金额格式不正确。当前试算使用上一次有效金额。<button
+      type="button"
+      @click="checkForm"
+    >
+      定位错误
+    </button>
+  </div>
   <div role="alert" class="field-error row" v-if="error">
     {{ error }} <button v-if="stale" @click="$emit('sync')">重新同步</button
     ><button v-else @click="preview">重新试算</button>
@@ -307,7 +350,7 @@ function confirm() {
     ><button
       v-if="!editing"
       :disabled="busy"
-      @click="form?.reportValidity() && $emit('save')"
+      @click="checkForm() && $emit('save')"
     >
       保存草稿</button
     ><button class="primary" :disabled="!current || busy" @click="confirm">
