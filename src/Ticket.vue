@@ -30,8 +30,66 @@ const active = computed(() => p.d.Lines[index.value]),
   total = computed(() => sum(p.d.Lines.map((l) => l.Amount)));
 const diff = computed(() => total.value - p.d.Total);
 const origin = (l: Line) =>
-  original.value.find((x) => x.Name === l.Name && x.At === l.At) ||
-  original.value.find((x) => x.Name === l.Name);
+  l.Source ? original.value[l.Source - 1] : undefined;
+function changed(l: Line) {
+  const o = origin(l);
+  return (
+    !o ||
+    o.Amount !== l.Amount ||
+    o.Qty !== l.Qty ||
+    o.Kind !== l.Kind ||
+    o.At !== l.At ||
+    o.Name !== l.Name
+  );
+}
+function describe(l: Line) {
+  return (
+    l.Name +
+    " × " +
+    l.Qty +
+    " · " +
+    l.Kind +
+    " · " +
+    l.At.replace("T", " ") +
+    " · " +
+    money(l.Amount)
+  );
+}
+const changes = computed(() => {
+  const rows = p.d.Lines.flatMap((l, i) => {
+    if (!changed(l)) return [];
+    const o = origin(l);
+    return [
+      {
+        title: o ? "原单第 " + l.Source + " 行" : "新增第 " + (i + 1) + " 项",
+        before: o ? describe(o) : "原单未列出",
+        after: describe(l),
+      },
+    ];
+  });
+  for (const o of original.value)
+    if (!p.d.Lines.some((l) => l.Source === o.Source))
+      rows.push({
+        title: "移除原单第 " + o.Source + " 行",
+        before: describe(o),
+        after: "未计入本单",
+      });
+  return rows;
+});
+const checked = ref<number[]>([]);
+function review() {
+  if (!changes.value.length) {
+    emit("save", false);
+    return;
+  }
+  checked.value = [];
+  popup.value = "review";
+}
+function approve() {
+  if (checked.value.length !== changes.value.length) return;
+  close();
+  emit("save", true);
+}
 function load() {
   emit("demo");
   index.value = 3;
@@ -81,12 +139,12 @@ function split() {
 }
 function highlight(k: number) {
   return (
-    p.d.Lines[hover.value < 0 ? index.value : hover.value]?.Name ===
-    original.value[k].Name
+    p.d.Lines[hover.value < 0 ? index.value : hover.value]?.Source ===
+    original.value[k].Source
   );
 }
 function fromReceipt(k: number) {
-  const n = p.d.Lines.findIndex((l) => l.Name === original.value[k].Name);
+  const n = p.d.Lines.findIndex((l) => l.Source === original.value[k].Source);
   if (n >= 0) index.value = n;
   else {
     show(p.d.Lines.length);
@@ -149,7 +207,10 @@ watchPostEffect(() => {
     <div>
       <div class="row">
         <h1>核对现场小票</h1>
-        <small v-if="!diff && total">已核对一致</small>
+        <small v-if="changes.length" class="pending-review"
+          >{{ diff ? "" : "合计相符，" }}仍有
+          {{ changes.length }} 项待核对</small
+        ><small v-else-if="!diff && total">已核对一致</small>
       </div>
       <p>
         {{
@@ -167,7 +228,7 @@ watchPostEffect(() => {
       <path
         :d="path"
         fill="none"
-        :stroke="diff ? '#d5792b' : '#187954'"
+        :stroke="diff || (active && changed(active)) ? '#d5792b' : '#187954'"
         stroke-width="2"
       />
     </svg>
@@ -188,8 +249,14 @@ watchPostEffect(() => {
         </div>
         <button
           class="ticketrow"
+          :key="l.Source"
           v-for="(l, k) in original"
-          :class="{ lit: highlight(k), bad: highlight(k) && !!diff }"
+          :class="{
+            lit: highlight(k),
+            bad:
+              highlight(k) &&
+              p.d.Lines.some((row) => row.Source === l.Source && changed(row)),
+          }"
           @click="fromReceipt(k)"
         >
           <span>{{ l.Name }}</span><span>× {{ l.Qty }}</span
@@ -207,18 +274,18 @@ watchPostEffect(() => {
       <section
         v-if="active"
         class="focusline"
-        :class="{ bad: origin(active)?.Amount !== active.Amount }"
+        :class="{ bad: changed(active) }"
       >
         <div class="row">
           <h2>
             {{ active.Name }} × {{ active.Qty
             }}{{ active.Kind === "酒水" ? " 瓶" : " 份" }}
           </h2>
-          <small>{{
-            origin(active)?.Amount === active.Amount
+          <small :class="{ 'pending-review': changed(active) }">{{
+            !changed(active)
               ? "已核对一致"
               : origin(active)
-                ? "金额有变化"
+                ? "请核对变化"
                 : "新增明细"
           }}</small><button class="end" @click="show(index)">
             <Pencil />修改金额
@@ -292,13 +359,7 @@ watchPostEffect(() => {
             <div>
               <strong>{{ l.Name }} × {{ l.Qty }}</strong>
               <p>
-                {{
-                  origin(l)?.Amount === l.Amount
-                    ? "✓ 金额一致"
-                    : origin(l)
-                      ? "请核价"
-                      : "新增"
-                }}
+                {{ !changed(l) ? "✓ 金额一致" : origin(l) ? "请核价" : "新增" }}
                 · {{ l.At.slice(11) }} {{ l.Units ? " · 已拆分" : "" }}
               </p>
             </div>
@@ -308,7 +369,7 @@ watchPostEffect(() => {
       </section>
     </div>
   </div>
-  <form @submit.prevent="$emit('save')" class="dock">
+  <form @submit.prevent="review" class="dock">
     <label>票面总额（元）<Money v-model="d.Total" /></label
     ><span
       >明细合计 <b>{{ money(total) }}</b></span
@@ -320,28 +381,66 @@ watchPostEffect(() => {
         ? (diff > 0 ? "明细多出 " : "明细少了 ") + money(Math.abs(diff))
         : d.Discount > d.Total
           ? "优惠超过票面"
-          : "金额一致"
+          : changes.length
+            ? "合计相符，仍需逐项核对"
+            : "金额一致"
     }}</strong
     ><button
       class="primary end"
       :disabled="busy || !total || !!diff || d.Discount > d.Total"
     >
-      确认小票并分账
+      {{
+        !diff && changes.length
+          ? "核对差异（" + changes.length + "）"
+          : "确认小票并分账"
+      }}
     </button>
   </form>
   <Modal
     v-if="popup"
     :title="
-      popup === 'zoom'
-        ? '放大查看小票'
-        : popup === 'sample'
-          ? '载入模拟识别结果？'
-          : index === d.Lines.length
-            ? '新增明细'
-            : '核对明细金额'
+      popup === 'review'
+        ? '逐项核对差异'
+        : popup === 'zoom'
+          ? '放大查看小票'
+          : popup === 'sample'
+            ? '载入模拟识别结果？'
+            : index === d.Lines.length
+              ? '新增明细'
+              : '核对明细金额'
     "
     @close="close"
   >
+    <template v-if="popup === 'review'">
+      <p>
+        合计均为
+        {{
+          money(total)
+        }}，但分摊人可能不同。若明细有误，请返回修正。实际变价或增删请逐项确认。
+      </p>
+      <label class="review-item" v-for="(row, i) in changes" :key="i">
+        <strong>{{ row.title }}</strong>
+        <p>原记录　{{ row.before }}</p>
+        <p>本次　　{{ row.after }}</p>
+        <span class="row"
+          ><input
+            type="checkbox"
+            v-model="checked"
+            :value="i"
+          />已对照实付小票，确认此项</span
+        >
+      </label>
+      <div class="foot">
+        <button @click="close">返回修正</button
+        ><button
+          class="primary"
+          :disabled="busy || checked.length !== changes.length"
+          @click="approve"
+        >
+          确认差异并分账
+        </button>
+      </div>
+    </template>
     <template v-if="popup === 'zoom'"
       ><div class="slip">
         <h2>{{ e.Shops[e.Winner].Name }}</h2>
@@ -417,3 +516,20 @@ watchPostEffect(() => {
     </form></Modal
   >
 </template>
+
+<style scoped>
+.pending-review {
+  background: #fff0cf;
+  color: #874718;
+}
+.review-item {
+  display: block;
+  background: #faf8f3;
+  border-radius: 12px;
+  padding: 13px 16px;
+}
+.review-item .row {
+  margin-top: 10px;
+  color: #784014;
+}
+</style>

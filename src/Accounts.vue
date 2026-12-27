@@ -47,7 +47,7 @@ const draft = ref<Draft>(
       },
 );
 const d = draft;
-const sample = ref(!!party.Example);
+const sample = ref(!!party.Example || !!party.Draft.Sample);
 function demoReceipt() {
   sample.value = true;
   d.value.Total = 37800;
@@ -66,6 +66,7 @@ const sampleTicket: Line[] = party.Example
       "红糖糍粑",
     ].map((Name, i) => ({
       ...fresh(),
+      Source: i + 1,
       Name,
       Kind: i === 3 ? "酒水" : "菜品",
       Qty: [1, 2, 1, 4, 1, 1][i],
@@ -143,7 +144,7 @@ function reset(l: Line) {
   l.Units = false;
   l.Weights = party.Members.map((m, i) => (excluded(l, m, i) ? 0 : 1));
 }
-function save() {
+function save(acceptChanges = false) {
   if (order)
     emit("send", "order", {
       Order: d.value.Lines.map((l) => ({ ...l, Amount: amount(l) })),
@@ -170,7 +171,8 @@ function save() {
       d.value.Discount = Math.round(d.value.Total * 0.12);
     if (d.value.Coupon === "团购立减券")
       d.value.Discount = Math.min(d.value.Total, 3000);
-    emit("send", "receipt", { Draft: d.value });
+    d.value.Sample = sample.value;
+    emit("send", "receipt", { Draft: d.value, AcceptChanges: acceptChanges });
   }
 }
 watch(
@@ -195,7 +197,7 @@ function submit(action: string, text = "") {
     已恢复此标签页的未提交草稿
     <button type="button" class="text" @click="restored = false">知道了</button>
   </p>
-  <form v-if="order" @submit.prevent="save" class="grid">
+  <form v-if="order" @submit.prevent="save()" class="grid">
     <section>
       <div class="row">
         <h2>{{ order ? "共享点菜" : "核对小票" }}</h2>

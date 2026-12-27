@@ -170,6 +170,7 @@ function reset(smart: boolean) {
     l.DrinkExceptions = [];
     const original = props.e.Order.find(
       (x) =>
+        x.Source === l.Source &&
         x.Name === l.Name &&
         x.At === l.At &&
         x.Kind === l.Kind &&

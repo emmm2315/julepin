@@ -173,6 +173,7 @@ func router(db *gorm.DB) *gin.Engine {
 					status = 500
 					return err
 				}
+				e.upgradeLines()
 				var a Access
 				res := tx.Where("record_id=? AND session=?", row.ID, session).Limit(1).Find(&a)
 				if res.Error != nil {

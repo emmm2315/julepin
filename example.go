@@ -13,7 +13,7 @@ func exampleParty(code string) Event {
 	}
 	shares := [][]int{{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}, {1, 0, 1, 0, 1}, {0, 2, 0, 2, 0}, {1, 0, 1, 0, 1}, {1, 1, 1, 1, 0}}
 	for i, name := range []string{"三味鸳鸯锅底", "雪花肥牛", "手打黑虎虾滑", "精酿啤酒", "鲜榨西瓜汁", "红糖糍粑"} {
-		l := Line{Name: name, Kind: "菜品", At: date + []string{"18:40", "18:45", "19:05", "19:10", "19:20", "20:35"}[i], Amount: []int{6800, 11600, 5200, 7600, 3800, 2800}[i], Qty: []int{1, 2, 1, 4, 1, 1}[i], Weights: shares[i]}
+		l := Line{Source: i + 1, Name: name, Kind: "菜品", At: date + []string{"18:40", "18:45", "19:05", "19:10", "19:20", "20:35"}[i], Amount: []int{6800, 11600, 5200, 7600, 3800, 2800}[i], Qty: []int{1, 2, 1, 4, 1, 1}[i], Weights: shares[i]}
 		if i == 3 {
 			l.Kind = "酒水"
 			l.Units = true

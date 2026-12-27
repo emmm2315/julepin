@@ -75,12 +75,12 @@ func (e Event) validateReceipt(d Draft) error {
 	return d.validateFees(len(e.Members))
 }
 func sameTicket(a, b Draft) bool {
-	if a.Total != b.Total || len(a.Lines) != len(b.Lines) {
+	if a.Sample != b.Sample || a.Total != b.Total || len(a.Lines) != len(b.Lines) {
 		return false
 	}
 	for i, l := range a.Lines {
 		r := b.Lines[i]
-		if l.Name != r.Name || l.At != r.At || l.Qty != r.Qty || l.Amount != r.Amount || l.Kind != r.Kind || l.Note != r.Note {
+		if !sameItem(l, r) || l.Source != r.Source || l.Note != r.Note {
 			return false
 		}
 	}

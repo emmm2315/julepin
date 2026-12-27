@@ -28,6 +28,7 @@ type Shop struct {
 	Price                          int
 }
 type Line struct {
+	Source               int
 	Name, Kind, At, Note string
 	Qty, Amount          int
 	Units                bool
@@ -35,6 +36,7 @@ type Line struct {
 	DrinkExceptions      []int
 }
 type Draft struct {
+	Sample                             bool
 	Lines                              []Line
 	Lucky                              int
 	Stamp, Coupon                      string

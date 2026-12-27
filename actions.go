@@ -7,6 +7,7 @@ import (
 )
 
 type Input struct {
+	AcceptChanges bool
 	Event
 	Profile               Person
 	Index, Value, Version int
@@ -172,6 +173,7 @@ func (e *Event) apply(action string, x Input, me int) error {
 				return err
 			}
 			e.Order = x.Order
+			e.numberOrder()
 			summary, err := x.Reservation.summary(*e)
 			if err != nil {
 				return err
@@ -187,6 +189,11 @@ func (e *Event) apply(action string, x Input, me int) error {
 			}
 			if err := e.validateReceipt(x.Draft); err != nil {
 				return err
+			}
+			if action == "receipt" {
+				if err := e.reviewTicket(x.Draft, x.AcceptChanges); err != nil {
+					return err
+				}
 			}
 			if action != "publish" {
 				if s == "结算" {

@@ -28,6 +28,7 @@ export type Shop = {
   Note: string;
 };
 export type Line = {
+  Source?: number;
   Name: string;
   Kind: string;
   At: string;
@@ -39,6 +40,7 @@ export type Line = {
   DrinkExceptions?: number[] | null;
 };
 export type Draft = {
+  Sample?: boolean;
   Minimum: number;
   Lucky?: number;
   Stamp?: string;
