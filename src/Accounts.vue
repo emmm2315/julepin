@@ -15,8 +15,11 @@ import Allocation from "./Allocation.vue";
 import Fees from "./Fees.vue";
 import Settlement from "./Settlement.vue";
 import Money from "./Money.vue";
-const props = defineProps<{ e: Party; busy: boolean }>();
-const emit = defineEmits<{ sync: []; send: [op: string, data?: object] }>();
+const props = defineProps<{ e: Party; busy: boolean; error: string }>();
+const emit = defineEmits<{
+  sync: [];
+  send: [op: string, data?: object, onSuccess?: () => void];
+}>();
 const party = props.e;
 const fees = ref(false);
 watch(fees, () => window.scrollTo(0, 0));
@@ -476,7 +479,9 @@ function submit(action: string, text = "") {
     v-else
     :e="e"
     :busy="busy"
-    @send="(op, data) => emit('send', op, data)"
+    :error="error"
+    @sync="emit('sync')"
+    @send="(op, data, done) => emit('send', op, data, done)"
     @edit="editing = true"
   />
 </template>

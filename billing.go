@@ -54,6 +54,7 @@ type Bill struct {
 	Due, Rebate, Service []int
 }
 type Event struct {
+	Ledger                                []PaymentEntry
 	Example                               bool
 	Title, Start, Zone, Note, Stage, Code string
 	Budget, Revision, Round, Winner       int

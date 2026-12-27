@@ -88,6 +88,18 @@ export type Party = Summary & {
   Bills: Bill[] | null;
   Booking: string;
   Log: string[];
+  Ledger:
+    | {
+        Member: number;
+        Version: number;
+        Previous: number;
+        Amount: number;
+        Balance: number;
+        Action: string;
+        Reason: string;
+        At: string;
+      }[]
+    | null;
   Note: string;
 };
 export const id = Number(location.pathname.split("/")[2]),

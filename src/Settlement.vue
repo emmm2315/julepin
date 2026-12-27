@@ -15,8 +15,12 @@ import Money from "./Money.vue";
 import Face from "./Face.vue";
 import Modal from "./Modal.vue";
 import BillWall from "./BillWall.vue";
-const props = defineProps<{ e: Party; busy: boolean }>();
-const emit = defineEmits<{ send: [op: string, data?: object]; edit: [] }>();
+const props = defineProps<{ e: Party; busy: boolean; error: string }>();
+const emit = defineEmits<{
+  send: [op: string, data?: object, onSuccess?: () => void];
+  edit: [];
+  sync: [];
+}>();
 const b = computed(() => props.e.Bills!.at(-1)!),
   all = computed(() => props.e.Members);
 const i = ref(0),
@@ -61,7 +65,7 @@ const status = (j: number) => {
           : m.Paid
             ? "待补"
             : m.Confirmed
-              ? "已确认"
+              ? "已核账"
               : "待付款";
 };
 const texts = computed(() => [
@@ -71,6 +75,7 @@ const texts = computed(() => [
 ]);
 const titles: Record<string, string> = {
   proof: "消费凭证",
+  correct: "更正收款记录",
   pay: "核对付款记录",
   issue: "处理账单修正",
   remind: "确认提醒内容",
@@ -78,22 +83,64 @@ const titles: Record<string, string> = {
   archive: "确认归档",
   history: "核账记录",
 };
+const entries = computed(() =>
+  (props.e.Ledger || []).filter((x) => x.Member === i.value),
+);
+const limit = computed(() =>
+  Math.max(
+    b.value.Due[i.value],
+    person.value.Paid,
+    ...entries.value.map((x) => Math.max(x.Balance, x.Previous)),
+  ),
+);
+const canCorrect = computed(
+  () =>
+    props.e.Stage === "结算" &&
+    !person.value.Issue &&
+    (person.value.Paid > 0 || entries.value.length > 0),
+);
+function snapshot() {
+  const m = person.value;
+  return {
+    version: props.e.Bills!.length,
+    paid: m.Paid,
+    due: b.value.Due[i.value],
+    issue: m.Issue,
+    reported: m.Reported,
+  };
+}
+const previous = ref(snapshot());
+const stale = computed(
+  () =>
+    ["pay", "correct", "issue"].includes(open.value) &&
+    JSON.stringify(previous.value) !== JSON.stringify(snapshot()),
+);
+const changedBatch = ref(false);
+const locked = computed(
+  () =>
+    props.busy || stale.value || (open.value === "batch" && changedBatch.value),
+);
 function show(name: string, j = 0) {
   i.value = j;
   open.value = name;
-  pay.value = Math.abs(diff(j));
+  previous.value = snapshot();
+  changedBatch.value = false;
+  pay.value = name === "correct" ? person.value.Paid : Math.abs(diff(j));
   method.value = all.value[j].Method || "现金";
   memo.value = "";
   reply.value = "";
 }
 function send(op: string, data: object = {}) {
-  if (!props.busy) emit("send", op, data);
+  if (!locked.value)
+    emit("send", op, data, () => {
+      open.value = "";
+    });
 }
 const history = ref(0);
 watch(
   () => props.e.Revision,
   () => {
-    open.value = "";
+    if (open.value === "batch") changedBatch.value = true;
     sent.value = false;
     if (!all.value.some((_, j) => status(j) === filter.value))
       filter.value = "全部";
@@ -264,6 +311,33 @@ watch(
     "
     @close="open = ''"
   >
+    <div v-if="error" role="alert" class="callout amber">
+      {{ error }}<button type="button" @click="emit('sync')">重新同步</button>
+    </div>
+    <div v-if="stale" role="alert" class="callout amber">
+      <strong>这笔记录已更新，原输入已保留</strong>
+      <p>
+        原来应付 {{ money(previous.due) }}，已收
+        {{ money(previous.paid) }}。当前应付 {{ money(b.Due[i]) }}，已收
+        {{ money(person.Paid) }}（{{ status(i) }}）。
+      </p>
+      <button
+        type="button"
+        v-if="
+          open === 'pay'
+            ? diff(i) !== 0 && !person.Issue
+            : open === 'correct'
+              ? canCorrect
+              : person.Issue === previous.issue
+        "
+        @click="previous = snapshot()"
+      >
+        已核对最新记录
+      </button>
+      <button type="button" v-else @click="show('proof', i)">
+        查看最新凭证
+      </button>
+    </div>
     <template v-if="open === 'proof'"
       ><div class="row"><Face :i="i" />{{ person.Name }} · {{ status(i) }}</div>
       <div
@@ -289,7 +363,22 @@ watch(
         <h2 class="orange end">{{ money(b.Due[i]) }}</h2>
       </div>
       <p>已收 {{ money(person.Paid) }}　{{ person.Method }}</p>
+      <details v-if="entries.length">
+        <summary>收退款明细（{{ entries.length }}）</summary>
+        <div v-for="entry in entries" class="item">
+          <b
+            >{{ entry.Action }} {{ entry.Amount > 0 ? "+" : ""
+            }}{{ money(entry.Amount) }} · 已收 {{ money(entry.Balance) }}</b
+          >
+          <p>
+            第 {{ entry.Version }} 版 ·
+            {{ new Date(entry.At).toLocaleString() }}
+          </p>
+          <p>{{ entry.Reason }}</p>
+        </div>
+      </details>
       <div class="foot">
+        <button v-if="canCorrect" @click="show('correct', i)">更正收款</button>
         <button @click="open = ''">关闭</button
         ><button
           v-if="person.Issue || diff(i)"
@@ -300,6 +389,52 @@ watch(
         </button>
       </div></template
     >
+    <form
+      v-if="open === 'correct'"
+      @submit.prevent="
+        send('correct-payment', {
+          Index: i,
+          Previous: previous.paid,
+          Payment: pay,
+          Text: memo,
+        })
+      "
+    >
+      <div class="callout amber">
+        <Face :i="i" />{{ person.Name }} · 已登记 {{ money(person.Paid) }} ·
+        应付 {{ money(b.Due[i]) }}
+      </div>
+      <p>仅更正手工记录，原流水会保留。此操作不会发起转账或退款。</p>
+      <label>更正后累计实收（元）<Money zero v-model="pay" /></label>
+      <p v-if="pay > limit" class="field-error">不能超过 {{ money(limit) }}</p>
+      <p v-else-if="pay !== person.Paid">
+        本次调整 {{ money(pay - person.Paid) }} ·
+        {{
+          b.Due[i] === pay
+            ? "已结清"
+            : (b.Due[i] > pay ? "待收 " : "待退 ") +
+              money(Math.abs(b.Due[i] - pay))
+        }}
+      </p>
+      <label
+        >更正原因<input
+          v-model.trim="memo"
+          required
+          maxlength="160"
+          placeholder="例如，只收到了部分款项"
+      /></label>
+      <div class="foot">
+        <button type="button" @click="show('proof', i)">取消</button>
+        <button
+          class="primary"
+          :disabled="
+            locked || !canCorrect || !memo || pay === person.Paid || pay > limit
+          "
+        >
+          确认更正
+        </button>
+      </div>
+    </form>
     <form
       v-if="open === 'pay'"
       @submit.prevent="
@@ -329,8 +464,16 @@ watch(
         >登记备注<input maxlength="120" v-model="memo" placeholder="选填"
       /></label>
       <div class="foot">
+        <button type="button" v-if="canCorrect" @click="show('correct', i)">
+          更正收款
+        </button>
         <button type="button" @click="open = ''">再核对一下</button
-        ><button class="primary" :disabled="busy || pay > Math.abs(diff(i))">
+        ><button
+          class="primary"
+          :disabled="
+            locked || !diff(i) || !!person.Issue || pay > Math.abs(diff(i))
+          "
+        >
           {{ diff(i) > 0 ? "确认到账" : "确认已退" }}
         </button>
       </div>
@@ -346,11 +489,18 @@ watch(
       /></label>
       <div class="foot">
         <button type="button" @click="$emit('edit')">修改分摊</button
-        ><button class="primary" :disabled="busy">回复并关闭异议</button>
+        ><button class="primary" :disabled="locked">回复并关闭异议</button>
       </div>
     </form>
-    <template v-if="open === 'batch'"
-      ><p>只有收到款后才标记付款，避免把未收款误当成结清。</p>
+    <template v-if="open === 'batch'">
+      <div class="callout amber" v-if="changedBatch">
+        待收记录有更新，请重新核对名单和金额。<button
+          @click="changedBatch = false"
+        >
+          已核对最新名单
+        </button>
+      </div>
+      <p>只有收到款后才标记付款，避免把未收款误当成结清。</p>
       <div class="callout amber">
         {{ pending.map((j) => all[j].Name).join("、") || "无待收款成员" }}　共
         {{ money(due) }}
@@ -365,7 +515,7 @@ watch(
       <div class="foot">
         <button @click="open = ''">再核对一下</button
         ><button
-          :disabled="busy || blocked || !due"
+          :disabled="locked || blocked || !due"
           class="primary"
           @click="send('collect', { Value: due })"
         >
@@ -426,3 +576,14 @@ watch(
     /></template>
   </Modal>
 </template>
+<style scoped>
+.pop .callout[role="alert"] {
+  display: block;
+}
+.callout[role="alert"] button {
+  margin-top: 10px;
+}
+.foot {
+  flex-wrap: wrap;
+}
+</style>

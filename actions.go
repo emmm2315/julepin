@@ -8,6 +8,7 @@ import (
 
 type Input struct {
 	AcceptChanges bool
+	Previous      *int
 	Event
 	Profile               Person
 	Index, Value, Version int
@@ -224,6 +225,8 @@ func (e *Event) apply(action string, x Input, me int) error {
 			e.Draft = x.Draft
 			e.Stage = "结算"
 			e.Log = append(e.Log, fmt.Sprintf("发布第 %d 版账单 %s", len(e.Bills), x.Text))
+		case "correct-payment":
+			return e.correctPayment(x)
 		case "resolve", "paid":
 			if s != "结算" || x.Index < 0 || x.Index >= len(e.Members) || !valid(x.Text, 200) {
 				return bad
@@ -259,9 +262,11 @@ func (e *Event) apply(action string, x Input, me int) error {
 					amount = -amount
 				}
 				e.Log = append(e.Log, fmt.Sprintf("%s 到账调整 %.2f 元 · %s", p.Name, float64(amount)/100, x.Text))
-				p.Paid += amount
-				p.Reported = 0
-				p.Confirmed = true
+				kind := "收款"
+				if amount < 0 {
+					kind = "退款"
+				}
+				e.recordPayment(x.Index, p.Paid+amount, kind, x.Text)
 			}
 		case "collect":
 			if s != "结算" {
@@ -281,9 +286,7 @@ func (e *Event) apply(action string, x Input, me int) error {
 			for j := range e.Members {
 				p := &e.Members[j]
 				if p.Paid < due[j] {
-					p.Paid = due[j]
-					p.Reported = 0
-					p.Confirmed = true
+					e.recordPayment(j, due[j], "批量收齐", "线下已收齐")
 					p.Method = "线下已收齐"
 				}
 			}

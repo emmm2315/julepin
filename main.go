@@ -53,6 +53,7 @@ func view(e Event, id uint, me int) View {
 		e.Order = nil
 		e.Draft = Draft{}
 		e.Log = nil
+		e.Ledger = nil
 		for i, m := range e.Members {
 			if i != me {
 				e.Members[i] = Member{Person: Person{Name: m.Name}, Vote: m.Vote, Stars: m.Stars, Review: m.Review}

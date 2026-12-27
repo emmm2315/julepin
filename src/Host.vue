@@ -185,7 +185,7 @@ onMounted(() => {
       load();
   }, 3000);
 });
-async function send(op: string, data: object = {}) {
+async function send(op: string, data: object = {}, onSuccess?: () => void) {
   if (busy.value) return;
   busy.value = true;
   retryDraft.value = false;
@@ -216,8 +216,10 @@ async function send(op: string, data: object = {}) {
         sessionStorage.removeItem("jlp:" + id + ":" + e.value.Stage);
       if (op === "info") editing.value = false;
       e.value = v;
+      onSuccess?.();
       toast("已保存");
-      if (!["draft", "paid", "resolve"].includes(op)) window.scrollTo(0, 0);
+      if (!["draft", "paid", "resolve", "correct-payment"].includes(op))
+        window.scrollTo(0, 0);
     }
   } catch (err) {
     retryDraft.value =
@@ -727,6 +729,7 @@ function reuse() {
       <Accounts
         v-else
         ref="accounts"
+        :error="error"
         @sync="load"
         :key="e.Stage"
         :e="e"

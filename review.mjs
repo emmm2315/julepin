@@ -206,3 +206,76 @@ test("HE10: disconnected draft remains editable and can retry", async (t) => {
   assert.equal((await response).status(), 200);
   assert.deepEqual((await read(h, id)).Draft.Lines[0].Weights, [1, 1, 1, 1, 0]);
 });
+
+async function settlement(t) {
+  const s = await party(t);
+  const { h, send, order, url } = s;
+  await order();
+  await send(h, "order", {
+    Order: [dish()],
+    Reservation: { Arrival: start, Guests: 2 },
+  });
+  const { Order } = await read(h, s.id);
+  const Draft = { Lines: [{ ...Order[0], Weights: [1, 1] }], Total: 2800 };
+  await send(h, "receipt", { Draft });
+  await send(h, "publish", { Draft });
+  await h.goto(url);
+  await h.locator(".badge").first().waitFor();
+  return s;
+}
+const waitModalClose = (p) =>
+  p.locator("dialog[open]").waitFor({ state: "hidden" });
+test("HE04: correct a settled payment without rewriting the original entry", async (t) => {
+  const { h, m, id } = await settlement(t);
+  const badge = h.locator(".badge").nth(1);
+  await badge.click();
+  await click(h, "确认到账");
+  await waitModalClose(h);
+  await badge.click();
+  await click(h, "更正收款");
+  await h.getByLabel("更正后累计实收").fill("8");
+  const submit = h.getByRole("button", { name: "确认更正" });
+  assert(await submit.isDisabled());
+  await h.getByLabel("更正原因").fill("实收八元，误登记为全额");
+  await shot(h, "adjust");
+  await submit.click();
+  await waitModalClose(h);
+  await h.reload();
+  await badge.waitFor();
+  const v = await read(h, id);
+  assert.equal(v.Members[1].Paid, 800);
+  assert.deepEqual(
+    v.Ledger.map((x) => x.Amount),
+    [1400, -600],
+  );
+  assert.equal((await read(m, id)).Ledger, null);
+  await h.locator(".ledger").nth(1).getByText("凭证", { exact: true }).click();
+  await h.locator("dialog summary").click();
+  await h.getByText("实收八元，误登记为全额").waitFor();
+  await shot(h, "ledger");
+  await h.keyboard.press("Escape");
+  await badge.click();
+  assert.equal(await h.getByLabel("本次收款金额").inputValue(), "6");
+});
+test("HE05: unrelated updates keep input; balance changes require acknowledgement", async (t) => {
+  const { h, m, send, id } = await settlement(t);
+  const badges = h.locator(".badge");
+  await badges.first().click();
+  const field = h.getByLabel("本次收款金额"),
+    memo = h.getByLabel("登记备注");
+  await field.fill("8");
+  await memo.fill("实收八元");
+  await send(m, "transfer", { Text: "现金" });
+  await badges.nth(1).filter({ hasText: "已报转账" }).waitFor();
+  assert.equal(await field.inputValue(), "8");
+  assert.equal(await memo.inputValue(), "实收八元");
+  await send(h, "paid", { Index: 0, Text: "现金", Payment: 100 });
+  await h.getByText("这笔记录已更新，原输入已保留").waitFor();
+  assert(await h.getByRole("button", { name: "确认到账" }).isDisabled());
+  assert.equal(await field.inputValue(), "8");
+  await shot(h, "live");
+  await click(h, "已核对最新记录");
+  await click(h, "确认到账");
+  await waitModalClose(h);
+  assert.equal((await read(h, id)).Members[0].Paid, 900);
+});

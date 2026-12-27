@@ -70,14 +70,18 @@ function Member() {
     showDialog(name);
     confirmBox.current?.showModal();
   }
-  useEffect(() => {
-    confirmBox.current?.close();
-  }, [e?.Revision]);
+
   const start = useRef(0);
   const me = e?.Me ?? 0,
     m = e?.Members[me],
     b = e?.Bills?.at(-1);
   const previous = e?.Bills?.at(-2);
+  useEffect(() => {
+    if (confirmBox.current?.open) {
+      confirmBox.current.close();
+      error("你的账单或收款状态已变化，请核对后重新确认。");
+    }
+  }, [e?.Stage, e?.Bills?.length, m?.Paid, m?.Issue, m?.Reported]);
   useEffect(() => {
     choose("");
     reason("");
@@ -230,7 +234,7 @@ function Member() {
         {err && (
           <div className="alert" role="alert">
             {err}
-            <button onClick={() => (id ? load() : error(""))}>
+            <button onClick={() => (id ? load(true) : error(""))}>
               {id ? "重试" : "关闭"}
             </button>
           </div>
