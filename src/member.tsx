@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { Soup, Check, MapPin, ArrowRight } from "lucide-react";
 import {
   api,
+  explain,
   id,
   money,
   heat,
@@ -94,7 +95,7 @@ function Member() {
       }
       if (initial) error("");
     } catch (ex) {
-      error(String(ex));
+      error(explain(ex));
     }
   }
   useEffect(() => {
@@ -124,7 +125,7 @@ function Member() {
       note("已保存");
       setTimeout(() => note(""), 2200);
     } catch (ex) {
-      error(String(ex));
+      error(explain(ex));
     } finally {
       lock(false);
     }

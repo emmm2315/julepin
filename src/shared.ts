@@ -104,19 +104,42 @@ export const blank = (): Profile => ({
   Avoid: [],
 });
 export const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+export function explain(err: unknown) {
+  return err instanceof Error ? err.message : "操作失败，请重试";
+}
 export async function api<T = Party>(path = "", data?: object): Promise<T> {
-  const res = await fetch(
-    "/api/v1/events" + path,
-    data
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-        }
-      : {},
-  );
-  const body = await res.json();
-  if (!res.ok) throw Error(body.error || "请求失败");
+  let res: Response;
+  try {
+    res = await fetch(
+      "/api/v1/events" + path,
+      data
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+          }
+        : {},
+    );
+  } catch {
+    throw new RequestError(
+      "暂时连不上聚乐拼。请保留此页，检查本机服务是否已启动后再试。",
+      0,
+    );
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok || body === null)
+    throw new RequestError(
+      body?.error || "服务没有返回有效数据，请重试。",
+      res.status,
+    );
   return body;
 }
 export const photo = (s: Shop) =>

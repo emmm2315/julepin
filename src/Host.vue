@@ -17,6 +17,8 @@ import {
 } from "lucide-vue-next";
 import {
   api,
+  explain,
+  RequestError,
   id,
   money,
   blank,
@@ -31,6 +33,8 @@ import {
 } from "./shared";
 import Money from "./Money.vue";
 import Accounts from "./Accounts.vue";
+const retryDraft = ref(false),
+  accounts = ref<InstanceType<typeof Accounts>>();
 const creating = location.pathname === "/host/new";
 const e = ref<Party>(),
   list = ref<Summary[]>([]),
@@ -135,7 +139,7 @@ async function load() {
     } else if (!creating) list.value = await api<Summary[]>();
     error.value = "";
   } catch (err) {
-    error.value = String(err);
+    error.value = explain(err);
   }
 }
 onMounted(() => {
@@ -184,6 +188,7 @@ onMounted(() => {
 async function send(op: string, data: object = {}) {
   if (busy.value) return;
   busy.value = true;
+  retryDraft.value = false;
   error.value = "";
   try {
     if (creating) {
@@ -215,7 +220,10 @@ async function send(op: string, data: object = {}) {
       if (!["draft", "paid", "resolve"].includes(op)) window.scrollTo(0, 0);
     }
   } catch (err) {
-    error.value = String(err);
+    retryDraft.value =
+      op === "draft" && err instanceof RequestError && err.status === 0;
+    error.value =
+      (retryDraft.value ? "本次草稿尚未确认保存。" : "") + explain(err);
   } finally {
     busy.value = false;
   }
@@ -227,7 +235,7 @@ async function example() {
     const v = await api("", { Example: true });
     location.assign("/host/" + v.ID);
   } catch (err) {
-    error.value = String(err);
+    error.value = explain(err);
     busy.value = false;
   }
 }
@@ -273,7 +281,10 @@ function reuse() {
     :class="{ v6: e && ['核票', '分账', '结算', '归档'].includes(e.Stage) }"
   >
     <div v-if="error" role="alert" class="alert">
-      {{ error }} <button @click="load">重新同步</button>
+      {{ error }}
+      <button v-if="retryDraft" :disabled="busy" @click="accounts?.retry()">
+        重试保存</button
+      ><button v-else @click="load">重新同步</button>
     </div>
     <div v-if="notice" role="status" class="toast">{{ notice }}</div>
     <template v-if="!creating && !id">
@@ -713,7 +724,15 @@ function reuse() {
           </section>
         </aside>
       </div>
-      <Accounts v-else :key="e.Stage" :e="e" :busy="busy" @send="send" />
+      <Accounts
+        v-else
+        ref="accounts"
+        @sync="load"
+        :key="e.Stage"
+        :e="e"
+        :busy="busy"
+        @send="send"
+      />
     </template>
   </main>
 </template>

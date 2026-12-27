@@ -9,13 +9,14 @@ import {
   type Party,
   type Draft,
 } from "./shared";
+import DraftConflict from "./DraftConflict.vue";
 import Ticket from "./Ticket.vue";
 import Allocation from "./Allocation.vue";
 import Fees from "./Fees.vue";
 import Settlement from "./Settlement.vue";
 import Money from "./Money.vue";
 const props = defineProps<{ e: Party; busy: boolean }>();
-const emit = defineEmits<{ send: [op: string, data?: object] }>();
+const emit = defineEmits<{ sync: []; send: [op: string, data?: object] }>();
 const party = props.e;
 const fees = ref(false);
 watch(fees, () => window.scrollTo(0, 0));
@@ -92,12 +93,49 @@ const booking = ref(""),
 const cacheKey = "jlp:" + party.ID + ":" + party.Stage;
 const cache = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
 const restored = ref(false);
+const base = ref<Draft>(clone(party.Draft));
+const split = party.Stage === "分账";
+const resetKey = ref(0);
+const sameDraft = (a: Draft, b: Draft) =>
+  JSON.stringify(a) === JSON.stringify(b);
+const conflict = ref(false);
+function reconcile() {
+  if (!split) return;
+  const remote = props.e.Draft;
+  if (sameDraft(remote, base.value)) return;
+  if (sameDraft(remote, d.value)) {
+    base.value = clone(remote);
+    return;
+  }
+  if (sameDraft(base.value, d.value)) {
+    resolveDraft(clone(remote));
+    return;
+  }
+  conflict.value = true;
+}
+function resolveDraft(next: Draft) {
+  base.value = clone(props.e.Draft);
+  d.value = next;
+  conflict.value = false;
+  fees.value = false;
+  resetKey.value++;
+  restored.value = !sameDraft(next, base.value);
+}
+watch(() => props.e.Revision, reconcile);
+defineExpose({
+  retry: () => {
+    if (split && !conflict.value) submit("draft");
+  },
+});
+
 if (
   (order || party.Stage === "核票" || party.Stage === "分账") &&
   cache &&
-  (cache.rev === party.Revision || order)
+  (cache.rev === party.Revision || order || (split && cache.base))
 ) {
   d.value = cache.d;
+  if (split && cache.base) base.value = cache.base;
+  reconcile();
   table.value = cache.table;
   guests.value = cache.guests;
   arrival.value = cache.arrival;
@@ -107,12 +145,13 @@ if (
 }
 if (["点菜", "核票", "分账"].includes(party.Stage))
   watch(
-    [d, table, guests, arrival, booking, sample],
+    [d, table, guests, arrival, booking, sample, base],
     () => {
       sessionStorage.setItem(
         cacheKey,
         JSON.stringify({
           rev: props.e.Revision,
+          base: split ? base.value : undefined,
           d: d.value,
           table: table.value,
           guests: guests.value,
@@ -189,7 +228,7 @@ function cancel() {
   editing.value = false;
 }
 function submit(action: string, text = "") {
-  emit("send", action, { Draft: d.value, Text: text });
+  if (!conflict.value) emit("send", action, { Draft: d.value, Text: text });
 }
 </script>
 <template>
@@ -400,28 +439,38 @@ function submit(action: string, text = "") {
     @save="save"
   />
   <template v-else-if="e.Stage === '分账' || editing">
-    <div v-show="!fees">
-      <Allocation
+    <DraftConflict
+      v-if="conflict"
+      :base="base"
+      :local="d"
+      :party="e"
+      @resolve="resolveDraft"
+    />
+    <div v-else :key="resetKey">
+      <div v-show="!fees">
+        <Allocation
+          :e="e"
+          :d="d"
+          :editing="editing"
+          :busy="busy"
+          @cancel="cancel"
+          @save="submit('draft')"
+          @back="submit('recheck')"
+          @next="fees = true"
+        />
+      </div>
+      <Fees
+        v-if="fees"
         :e="e"
         :d="d"
         :editing="editing"
         :busy="busy"
-        @cancel="cancel"
         @save="submit('draft')"
-        @back="submit('recheck')"
-        @next="fees = true"
+        @back="fees = false"
+        @sync="emit('sync')"
+        @publish="submit('publish', $event)"
       />
     </div>
-    <Fees
-      v-if="fees"
-      :e="e"
-      :d="d"
-      :editing="editing"
-      :busy="busy"
-      @save="submit('draft')"
-      @back="fees = false"
-      @publish="submit('publish', $event)"
-    />
   </template>
   <Settlement
     v-else

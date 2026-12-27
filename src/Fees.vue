@@ -5,14 +5,23 @@ import Modal from "./Modal.vue";
 import Money from "./Money.vue";
 import Face from "./Face.vue";
 import BillWall from "./BillWall.vue";
-import { api, money, sum, type Party, type Draft, type Bill } from "./shared";
+import {
+  api,
+  RequestError,
+  explain,
+  money,
+  sum,
+  type Party,
+  type Draft,
+  type Bill,
+} from "./shared";
 const props = defineProps<{
   d: Draft;
   e: Party;
   busy: boolean;
   editing: boolean;
 }>();
-const emit = defineEmits(["back", "save", "publish"]);
+const emit = defineEmits(["back", "save", "publish", "sync"]);
 const people = props.e.Members;
 const popup = ref(""),
   price = ref(0),
@@ -60,6 +69,7 @@ function pick(x: typeof best.value) {
   Object.assign(props.d, { Discount: x.save, Minimum: x.min, Coupon: x.name });
   popup.value = "";
 }
+const stale = ref(false);
 let timer: number,
   seq = 0;
 async function preview() {
@@ -67,6 +77,7 @@ async function preview() {
   const id = ++seq;
   current.value = undefined;
   other.value = undefined;
+  stale.value = false;
   error.value = "";
   if (props.d.Discount > props.d.Total) {
     error.value = "优惠不能高于票面金额";
@@ -86,7 +97,10 @@ async function preview() {
   if (id !== seq) return;
   working.value = false;
   if (a.status === "fulfilled") current.value = a.value;
-  else error.value = String(a.reason);
+  else {
+    stale.value = a.reason instanceof RequestError && a.reason.status === 409;
+    error.value = explain(a.reason);
+  }
   if (b.status === "fulfilled") other.value = b.value;
 }
 watch(
@@ -241,7 +255,10 @@ function confirm() {
       >改账原因<input v-model.trim="reason" maxlength="200" required
     /></label>
   </form>
-  <p role="alert" class="field-error" v-if="error">{{ error }}</p>
+  <div role="alert" class="field-error row" v-if="error">
+    {{ error }} <button v-if="stale" @click="$emit('sync')">重新同步</button
+    ><button v-else @click="preview">重新试算</button>
+  </div>
   <section v-if="current" class="full-wall">
     <BillWall :bill="current" :members="people" :prior="e.Bills?.at(-1)" />
     <div class="luck row">
