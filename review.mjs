@@ -398,3 +398,73 @@ test("HE09/16: reveal hidden invalid fees, distinguish savings from net differen
   await click(p, "确认并生成结算账单");
   await p.getByRole("button", { name: "发布账单" }).waitFor();
 });
+
+test("HE12: keyboard users can identify the source and target of a transfer and undo it", async (t) => {
+  const p = await page(t);
+  await workspace(p);
+  await p.locator(".desk button.dish").filter({ hasText: "精酿啤酒" }).click();
+  const plus = p.getByRole("button", { name: /精酿啤酒.*从阿杰转 1 瓶给小明/ });
+  await plus.focus();
+  await p
+    .locator(".tray [role=status]")
+    .filter({ hasText: "从阿杰转" })
+    .waitFor();
+  await plus.press("Space");
+  await p
+    .locator(".tray [role=status]")
+    .filter({ hasText: /小明现有 3 瓶/ })
+    .waitFor();
+  await p.locator(".toast").waitFor({ state: "hidden" });
+  await shot(p, "step");
+  await p.keyboard.press("Control+z");
+  assert.equal(
+    await p
+      .locator(".player strong.orange")
+      .filter({ hasText: "38.00" })
+      .count(),
+    2,
+  );
+});
+test("HE11: financial controls and per-person details fit small viewports", async (t) => {
+  const p = await page(t);
+  await workspace(p);
+  await click(p, "下一步：分摊优惠");
+  await p.locator(".cards article").nth(4).waitFor();
+  assert.equal(await p.locator(".tray").isVisible(), false);
+  await p.locator(".toast").waitFor({ state: "hidden" });
+  for (const width of [1366, 1280, 1024, 768, 390, 360]) {
+    const height = width > 768 ? 768 : 844;
+    await p.setViewportSize({ width, height });
+    const dims = await p.locator(".fees-page").evaluate((root) => {
+      const visible = Array.from(root.querySelectorAll("*")).filter(
+        (e) => e.getClientRects().length > 0,
+      );
+      return {
+        width: document.documentElement.scrollWidth,
+        height: document.documentElement.scrollHeight,
+        cta: Math.ceil(
+          root.querySelector(".dock .primary").getBoundingClientRect().bottom,
+        ),
+        buttons: visible.filter((e) => e.tagName === "BUTTON").length,
+        sizes: [
+          ...new Set(
+            visible
+              .filter((n) =>
+                Array.from(n.childNodes).some(
+                  (c) => c.nodeType === 3 && c.textContent.trim(),
+                ),
+              )
+              .map((n) => getComputedStyle(n).fontSize),
+          ),
+        ],
+      };
+    });
+    console.log("费用页", width, dims);
+    assert.equal(dims.width, width);
+    assert(dims.cta <= height, "primary action should be above fold");
+    if (width === 390 || width === 1366) await shot(p, "fees-" + width);
+  }
+  const first = p.locator(".cards article").first();
+  await first.locator("summary").click();
+  assert(await first.getByText(/餐品小计/).isVisible());
+});

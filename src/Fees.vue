@@ -119,6 +119,11 @@ onUnmounted(() => {
   seq++;
   clearTimeout(timer);
 });
+function automatic() {
+  props.d.Lucky = 0;
+  props.d.Stamp = "";
+  popup.value = "";
+}
 function draw(host = false) {
   const list = people
     .map((_, j) => j)
@@ -183,180 +188,187 @@ function confirm() {
 }
 </script>
 <template>
-  <div class="title">
-    <div>
-      <h1>分摊优惠与费用</h1>
-      <p>
-        {{ e.Title }} · {{ people.length }} 人　{{ d.Coupon || "自定义优惠" }}
-        {{ d.SeatFee ? " · 餐位费 " + money(d.SeatFee) + "/人" : ""
-        }}{{ d.RoundTo ? " · 抹零" : "" }}
-      </p>
-    </div>
-    <div class="segments">
-      <button :class="{ on: !d.Equal }" @click="d.Equal = false">
-        按消费比例分（推荐）</button
-      ><button :class="{ on: d.Equal }" @click="d.Equal = true">
-        全员平分优惠
-      </button>
-    </div>
-  </div>
-  <div class="fee-head">
-    <section class="coupons">
-      <button @click="popup = 'coupon'">
-        <span><Ticket /> {{ d.Coupon || "本单优惠" }}</span
-        ><strong>−{{ money(d.Minimum <= d.Total ? d.Discount : 0) }}</strong
-        ><b>更换优惠</b>
-      </button>
-      <button
-        :class="{ blue: d.SeatFee }"
-        @click="
-          price = d.SeatFee || 150;
-          popup = 'seat';
-        "
-      >
-        <span><Utensils /> 餐位费 · {{ money(d.SeatFee) }}/人</span
-        ><strong>+{{ money(d.SeatFee * people.length) }}</strong
-        ><b>调单价</b>
-      </button>
-      <button
-        :class="{ active: d.RoundTo }"
-        @click="d.RoundTo = d.RoundTo ? 0 : 100"
-      >
-        <span><Coins /> 结账抹零</span
-        ><strong>−{{ money(current?.Rounding || 0) }}</strong
-        ><b>{{ d.RoundTo ? "已开启" : "已关闭" }}</b>
-      </button>
-    </section>
-    <section class="dark">
+  <div class="fees-page">
+    <div class="title">
       <div>
-        <span
-          >菜品原价 {{ money(d.Total) }}　·　{{
-            people.length
-          }}
-          人最终实付</span
-        >
-        <h1>{{ current ? money(sum(current.Due)) : "—" }}</h1>
+        <h1>分摊优惠与费用</h1>
+        <p>
+          {{ e.Title }} · {{ people.length }} 人　{{ d.Coupon || "自定义优惠" }}
+          {{ d.SeatFee ? " · 餐位费 " + money(d.SeatFee) + "/人" : ""
+          }}{{ d.RoundTo ? " · 抹零" : "" }}
+        </p>
       </div>
-      <div v-if="current">
-        优惠及抹零
-        <h2>{{ money(current.Saving + current.Rounding) }}</h2>
-        <span v-if="d.Fee || d.SeatFee"
-          >较菜价{{ net >= 0 ? "少付" : "多付" }}
-          {{ money(Math.abs(net)) }}</span
-        >
-      </div>
-    </section>
-  </div>
-  <form ref="form" @submit.prevent="preview">
-    <details class="options" ref="options" @input="countInvalid">
-      <summary>
-        自定义优惠、附加费与收款说明<span v-if="invalidCount" class="warn">
-          · {{ invalidCount }} 处待修正</span
-        >
-      </summary>
-      <div class="cols">
-        <label
-          >满减门槛（元）<Money
-            zero
-            v-model="d.Minimum"
-            @update:modelValue="d.Coupon = ''" /></label
-        ><label
-          >优惠（元）<Money
-            zero
-            v-model="d.Discount"
-            @update:modelValue="d.Coupon = ''" /></label
-        ><label>附加费（元，均摊）<Money zero v-model="d.Fee" /></label
-        ><label>每人餐位费（元）<Money zero v-model="d.SeatFee" /></label
-        ><label
-          >商家抹零<select v-model="d.RoundTo">
-            <option :value="0">不抹零</option>
-            <option :value="10">抹去分</option>
-            <option :value="100">抹去角和分</option>
-          </select></label
-        ><label
-          >尾差优先顺序<select v-model="d.ExtraTo">
-            <option :value="0">默认顺序</option>
-            <option v-for="(m, i) in people" :value="i + 1">
-              {{ m.Name }}
-            </option>
-          </select></label
-        >
-      </div>
-      <label>收款说明<input maxlength="200" v-model="d.Note" /></label>
-      <p v-if="d.Minimum > d.Total" class="warn">未达到门槛，优惠暂不生效</p>
-      <button :disabled="working || d.Discount > d.Total">试算分账</button>
-    </details>
-    <label v-if="editing"
-      >改账原因<input v-model.trim="reason" maxlength="200" required
-    /></label>
-  </form>
-  <div v-if="invalidCount" class="field-error row" role="alert">
-    有 {{ invalidCount }} 处金额格式不正确。当前试算使用上一次有效金额。<button
-      type="button"
-      @click="checkForm"
-    >
-      定位错误
-    </button>
-  </div>
-  <div role="alert" class="field-error row" v-if="error">
-    {{ error }} <button v-if="stale" @click="$emit('sync')">重新同步</button
-    ><button v-else @click="preview">重新试算</button>
-  </div>
-  <section v-if="current" class="full-wall">
-    <BillWall :bill="current" :members="people" :prior="e.Bills?.at(-1)" />
-    <div class="luck row">
-      <strong>{{
-        current.Tail
-          ? "分厘尾差 " + (current.Tail > 0 ? "+" : "") + money(current.Tail)
-          : "正好整除 · 无分厘尾差"
-      }}</strong><span v-if="d.Lucky"
-        >{{ people[d.Lucky - 1]?.Name }} · {{ d.Stamp }}</span
-      ><button class="end" type="button" @click="popup = 'egg'">
-        {{ styles[mode] }}</button
-      ><button
-        class="black"
-        @click="draw()"
-        :disabled="mode === 3 && !custom.trim()"
+      <div
+        class="segments split-mode"
+        role="radiogroup"
+        aria-label="分摊优惠方式"
       >
-        <Dices />{{ d.Lucky ? "再摇彩蛋" : "摇彩蛋" }}</button
-      ><button @click="draw(true)">局主兜底</button
-      ><button
-        @click="
-          d.Lucky = 0;
-          d.Stamp = '';
-        "
+        <label :class="{ on: !d.Equal }"
+          ><input
+            type="radio"
+            name="split"
+            v-model="d.Equal"
+            :value="false"
+          />按消费比例分（推荐）</label
+        >
+        <label :class="{ on: d.Equal }"
+          ><input
+            type="radio"
+            name="split"
+            v-model="d.Equal"
+            :value="true"
+          />全员平分优惠</label
+        >
+      </div>
+    </div>
+    <div class="fee-head">
+      <section class="coupons">
+        <button @click="popup = 'coupon'">
+          <span><Ticket /> {{ d.Coupon || "本单优惠" }}</span
+          ><strong>−{{ money(d.Minimum <= d.Total ? d.Discount : 0) }}</strong
+          ><b>更换优惠</b>
+        </button>
+        <button
+          :class="{ blue: d.SeatFee }"
+          @click="
+            price = d.SeatFee || 150;
+            popup = 'seat';
+          "
+        >
+          <span><Utensils /> 餐位费 · {{ money(d.SeatFee) }}/人</span
+          ><strong>+{{ money(d.SeatFee * people.length) }}</strong
+          ><b>调单价</b>
+        </button>
+        <button
+          role="switch"
+          :aria-checked="!!d.RoundTo"
+          :class="{ active: d.RoundTo }"
+          @click="d.RoundTo = d.RoundTo ? 0 : 100"
+        >
+          <span><Coins /> 结账抹零</span
+          ><strong>−{{ money(current?.Rounding || 0) }}</strong
+          ><b>{{ d.RoundTo ? "已开启" : "已关闭" }}</b>
+        </button>
+      </section>
+      <section class="dark">
+        <div>
+          <span
+            >菜品原价 {{ money(d.Total) }}　·　{{
+              people.length
+            }}
+            人最终实付</span
+          >
+          <h1>{{ current ? money(sum(current.Due)) : "—" }}</h1>
+        </div>
+        <div v-if="current">
+          优惠及抹零
+          <h2>{{ money(current.Saving + current.Rounding) }}</h2>
+          <span v-if="d.Fee || d.SeatFee"
+            >较菜价{{ net >= 0 ? "少付" : "多付" }}
+            {{ money(Math.abs(net)) }}</span
+          >
+        </div>
+      </section>
+    </div>
+    <form ref="form" @submit.prevent="preview">
+      <details class="options" ref="options" @input="countInvalid">
+        <summary>
+          自定义优惠、附加费与收款说明<span v-if="invalidCount" class="warn">
+            · {{ invalidCount }} 处待修正</span
+          >
+        </summary>
+        <div class="cols">
+          <label
+            >满减门槛（元）<Money
+              zero
+              v-model="d.Minimum"
+              @update:modelValue="d.Coupon = ''" /></label
+          ><label
+            >优惠（元）<Money
+              zero
+              v-model="d.Discount"
+              @update:modelValue="d.Coupon = ''" /></label
+          ><label>附加费（元，均摊）<Money zero v-model="d.Fee" /></label
+          ><label>每人餐位费（元）<Money zero v-model="d.SeatFee" /></label
+          ><label
+            >商家抹零<select v-model="d.RoundTo">
+              <option :value="0">不抹零</option>
+              <option :value="10">抹去分</option>
+              <option :value="100">抹去角和分</option>
+            </select></label
+          ><label
+            >尾差优先顺序<select v-model="d.ExtraTo">
+              <option :value="0">默认顺序</option>
+              <option v-for="(m, i) in people" :value="i + 1">
+                {{ m.Name }}
+              </option>
+            </select></label
+          >
+        </div>
+        <label>收款说明<input maxlength="200" v-model="d.Note" /></label>
+        <p v-if="d.Minimum > d.Total" class="warn">未达到门槛，优惠暂不生效</p>
+        <button :disabled="working || d.Discount > d.Total">试算分账</button>
+      </details>
+      <label v-if="editing"
+        >改账原因<input v-model.trim="reason" maxlength="200" required
+      /></label>
+    </form>
+    <div v-if="invalidCount" class="field-error row" role="alert">
+      有
+      {{ invalidCount }} 处金额格式不正确。当前试算使用上一次有效金额。<button
+        type="button"
+        @click="checkForm"
       >
-        自动补齐
+        定位错误
       </button>
     </div>
-    <details>
-      <summary>个人应付 · 对比优惠方案</summary>
-      <div class="compare" v-if="other">
-        <b>成员</b><b>当前方案</b><b>{{ d.Equal ? "按比例" : "均分优惠" }}</b
-        ><template v-for="(m, j) in people"
-          ><span>{{ m.Name }}</span
-          ><strong>{{ money(current.Due[j]) }}</strong
-          ><span>{{ money(other.Due[j]) }}</span></template
-        >
+    <div role="alert" class="field-error row" v-if="error">
+      {{ error }} <button v-if="stale" @click="$emit('sync')">重新同步</button
+      ><button v-else @click="preview">重新试算</button>
+    </div>
+    <section v-if="current" class="full-wall">
+      <BillWall :bill="current" :members="people" :prior="e.Bills?.at(-1)" />
+      <div class="luck row">
+        <strong>{{
+          current.Tail
+            ? "分厘尾差 " + (current.Tail > 0 ? "+" : "") + money(current.Tail)
+            : "正好整除 · 无分厘尾差"
+        }}</strong><span v-if="d.Lucky"
+          >{{ people[d.Lucky - 1]?.Name }} · {{ d.Stamp }}</span
+        ><button class="end" type="button" @click="popup = 'egg'">
+          <Dices />尾差与彩蛋
+        </button>
       </div>
-      <p v-else>另一方案会使个人金额为负，无法使用。</p>
-    </details>
-  </section>
-  <section v-else-if="!error">正在核对分摊金额…</section>
-  <section class="dock">
-    <strong>实付合计　{{ current ? money(sum(current.Due)) : "—" }}</strong
-    ><small v-if="current">{{ people.length }} 张凭证合计核验通过</small
-    ><button class="end" @click="$emit('back')">返回调整分账</button
-    ><button
-      v-if="!editing"
-      :disabled="busy"
-      @click="checkForm() && $emit('save')"
-    >
-      保存草稿</button
-    ><button class="primary" :disabled="!current || busy" @click="confirm">
-      确认并生成结算账单
-    </button>
-  </section>
+      <details>
+        <summary>个人应付 · 对比优惠方案</summary>
+        <div class="compare" v-if="other">
+          <b>成员</b><b>当前方案</b><b>{{ d.Equal ? "按比例" : "均分优惠" }}</b
+          ><template v-for="(m, j) in people"
+            ><span>{{ m.Name }}</span
+            ><strong>{{ money(current.Due[j]) }}</strong
+            ><span>{{ money(other.Due[j]) }}</span></template
+          >
+        </div>
+        <p v-else>另一方案会使个人金额为负，无法使用。</p>
+      </details>
+    </section>
+    <section v-else-if="!error">正在核对分摊金额…</section>
+    <button v-if="error && d.Lucky" @click="automatic">恢复自动补齐</button>
+    <section class="dock">
+      <strong>实付合计　{{ current ? money(sum(current.Due)) : "—" }}</strong
+      ><small v-if="current">{{ people.length }} 张凭证合计核验通过</small
+      ><button class="end" @click="$emit('back')">返回调整分账</button
+      ><button
+        v-if="!editing"
+        :disabled="busy"
+        @click="checkForm() && $emit('save')"
+      >
+        保存草稿</button
+      ><button class="primary" :disabled="!current || busy" @click="confirm">
+        确认并生成结算账单
+      </button>
+    </section>
+  </div>
   <Modal v-if="popup === 'coupon'" title="选择本单优惠" @close="popup = ''"
     ><div class="callout green">
       智能比价 · {{ best.name }} 可省 {{ money(best.save)
@@ -400,12 +412,12 @@ function confirm() {
         <p>每人单价（元）</p>
         <div class="row">
           <button type="button" @click="adjust(price - 50)">−</button
-          ><Money zero v-model="price" :key="'seat'" /><button
-            type="button"
-            @click="adjust(price + 50)"
-          >
-            ＋
-          </button>
+          ><Money
+            zero
+            v-model="price"
+            :key="'seat'"
+            aria-label="每人餐位费（元）"
+          /><button type="button" @click="adjust(price + 50)">＋</button>
         </div>
         <button type="button" @click="adjust(Math.floor(price / 100) * 100)">
           .00</button
@@ -430,7 +442,16 @@ function confirm() {
     </form></Modal
   >
   <Modal v-if="popup === 'egg'" title="个性化分厘彩蛋工坊" @close="popup = ''"
-    ><p>选择或定制本次聚餐的称号与印章。仅在存在分厘尾差时调整金额。</p>
+    ><p>
+      选择分厘尾差的处理方式。不选彩蛋时按余数自动分配；没有尾差时只显示称号。
+    </p>
+    <div class="row">
+      <button @click="automatic">自动补齐</button
+      ><button @click="draw(true)">局主兜底</button>
+      <small v-if="d.Lucky"
+        >当前 · {{ people[d.Lucky - 1].Name }} {{ d.Stamp }}</small
+      >
+    </div>
     <button
       class="dish"
       v-for="(t, i) in styles"
@@ -452,7 +473,7 @@ function confirm() {
         :disabled="mode === 3 && !custom"
         @click="draw()"
       >
-        保存并立即开奖
+        {{ d.Lucky ? "保存并重新开奖" : "保存并立即开奖" }}
       </button>
     </div></Modal
   >
@@ -487,3 +508,205 @@ function confirm() {
     </div></Modal
   >
 </template>
+
+<style>
+.split-mode label {
+  position: relative;
+  margin: 0;
+  padding: 7px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  text-align: center;
+}
+.split-mode label.on {
+  background: white;
+  color: #1a4436;
+  box-shadow: 0 1px 4px #19251812;
+}
+.split-mode input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.split-mode label:focus-within {
+  outline: 3px solid #e89471;
+}
+.fees-page {
+  font-size: 14px;
+}
+.fees-page .dark h1,
+.fees-page .wall article h2 {
+  font-size: 24px;
+}
+.fees-page .coupons span,
+.fees-page .coupons b,
+.fees-page .wall span,
+.fees-page .dark span,
+.fees-page .wall small,
+.fees-page .wall article p,
+.fees-page .full-wall .wall article p,
+.fees-page .wall summary,
+.fees-page .dock small {
+  font-size: 13px;
+}
+.fees-page .coupons strong,
+.fees-page .wall > .row h2,
+.fees-page .dark h2,
+.fees-page .dock strong {
+  font-size: 18px;
+}
+.fees-page .wall .seal {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1050px) {
+  .fees-page {
+    display: flex;
+    flex-direction: column;
+  }
+  .fees-page .full-wall {
+    order: 2;
+    margin-top: 12px;
+  }
+  .fees-page .dock {
+    margin-top: 5px;
+  }
+  .fees-page .dark {
+    grid-row: 1;
+  }
+  .fees-page .fee-head {
+    gap: 9px;
+  }
+  .fees-page .options {
+    margin: 0;
+  }
+  .fees-page .wall .cards {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+  .fees-page .wall article {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+    border-top: none;
+    border-left: 4px solid var(--accent);
+    padding: 9px 12px;
+  }
+  .fees-page .wall article > .row {
+    flex-direction: row;
+    text-align: left;
+    flex-wrap: wrap;
+  }
+  .fees-page .wall article > .row strong {
+    overflow-wrap: anywhere;
+  }
+  .fees-page .wall article h2 {
+    padding: 0;
+    margin: 0;
+    font-size: 18px;
+    border: none;
+  }
+  .fees-page .wall article:not(:has(details[open])) > p:not(.change),
+  .fees-page .wall article > small {
+    display: none;
+  }
+  .fees-page .wall article p,
+  .fees-page .wall article details {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .fees-page .wall article summary {
+    padding: 6px 0;
+    text-align: left;
+  }
+  .fees-page .wall article .face {
+    width: 30px;
+    height: 30px;
+  }
+  .fees-page .wall .seal {
+    position: static;
+    max-width: none;
+    grid-column: 1/-1;
+    transform: none;
+  }
+  .fees-page .wall .seal br {
+    display: none;
+  }
+  .fees-page .wall .ribbon {
+    margin: 8px 0;
+  }
+}
+@media (max-width: 800px) {
+  .fees-page .title h1 {
+    font-size: 24px;
+  }
+  .fees-page .split-mode {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    width: 100%;
+    gap: 4px;
+  }
+  .fees-page .split-mode label {
+    padding: 8px 2px;
+    font-size: 13px;
+  }
+  .fees-page .coupons {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+  }
+  .fees-page .coupons button {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 7px 8px;
+  }
+  .fees-page .coupons button strong {
+    margin-left: auto;
+    font-size: 14px;
+  }
+  .fees-page .coupons button[role="switch"] span:after {
+    display: none;
+  }
+  .fees-page .coupons button span {
+    flex: 1;
+  }
+  .fees-page .coupons b {
+    font-weight: 500;
+  }
+  .fees-page .dock {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 12px;
+  }
+  .fees-page .dock strong,
+  .fees-page .dock button.primary {
+    grid-column: 1/-1;
+  }
+  .fees-page .dock small {
+    display: none;
+  }
+  .fees-page .dock button.end {
+    margin: 0 !important;
+  }
+  .fees-page .dock button.end:nth-last-child(2) {
+    grid-column: 1/-1;
+  }
+  .fees-page .full-wall .wall {
+    margin-top: 0;
+  }
+  .fees-page .dark > div + div {
+    padding: 7px 8px;
+    min-width: 109px;
+  }
+  .fees-page .dark span {
+    font-size: 12px;
+  }
+}
+</style>

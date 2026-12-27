@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, useId } from "vue";
+defineOptions({ inheritAttrs: false });
 const cents = defineModel<number>({ required: true });
 const props = defineProps<{ zero?: boolean }>();
 const issue = ref("");
@@ -35,6 +36,7 @@ function update(el: HTMLInputElement) {
 <template>
   <input
     ref="input"
+    v-bind="$attrs"
     inputmode="decimal"
     required
     :value="raw"

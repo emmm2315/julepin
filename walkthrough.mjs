@@ -39,11 +39,12 @@ try {
   await h.locator(".cards article").nth(4).waitFor();
   assert.equal(await h.locator(".tray").isVisible(), false);
   await snap("fees");
-  await click("人设专属蛋");
+  await click("尾差与彩蛋");
   await click("保存并立即开奖");
   await h.locator(".seal").waitFor();
   await click("确认并生成结算账单");
   await click("继续微调");
+  await click("尾差与彩蛋");
   await click("自动补齐");
   await click("确认并生成结算账单");
   await click("发布账单");

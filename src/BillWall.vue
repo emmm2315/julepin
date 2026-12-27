@@ -3,7 +3,7 @@ import Face from "./Face.vue";
 import { computed } from "vue";
 import { money, sum, type Bill, type Member } from "./shared";
 const props = defineProps<{ bill: Bill; members: Member[]; prior?: Bill }>();
-const colors = ["#ed6136", "#5274d5", "#19816e", "#a46cb8", "#cc8a18"];
+const colors = ["#ce4a21", "#355ca8", "#17765c"];
 const gross = computed(() =>
   props.members.map((_, i) => sum(props.bill.Shares.map((row) => row[i]))),
 );
@@ -18,11 +18,17 @@ const percent = (i: number) => (100 * gross.value[i]) / props.bill.Total;
     <div class="ribbon" aria-hidden="true">
       <span
         v-for="(m, i) in members"
-        :style="{ width: percent(i) + '%', background: colors[i % 5] }"
+        :style="{
+          width: percent(i) + '%',
+          background: colors[i % colors.length],
+        }"
       />
     </div>
     <div class="cards">
-      <article v-for="(m, i) in members" :style="{ '--accent': colors[i % 5] }">
+      <article
+        v-for="(m, i) in members"
+        :style="{ '--accent': colors[i % colors.length] }"
+      >
         <div class="row">
           <Face :i="i" /><strong>{{ m.Name }}</strong
           ><span class="end">{{ percent(i).toFixed(1) }}%</span>
@@ -54,7 +60,7 @@ const percent = (i: number) => (100 * gross.value[i]) / props.bill.Total;
           已含尾差 <b>{{ money(bill.Adjust[i]) }}</b>
         </p>
         <details>
-          <summary>消费明细</summary>
+          <summary :aria-label="m.Name + '的消费明细'">消费明细</summary>
           <template v-for="(l, k) in bill.Lines"
             ><p v-if="bill.Shares[k][i]">
               {{ l.Name }}{{ l.Units ? " × " + l.Weights[i] : ""

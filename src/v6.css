@@ -767,7 +767,7 @@ body:has(dialog[open]) {
   background: #e8f6ed;
   color: #14684e;
 }
-.v6 .coupons button:not(:first-child) span:after {
+.v6 .coupons button[role="switch"] span:after {
   content: "";
   display: inline-block;
   width: 29px;
@@ -778,7 +778,7 @@ body:has(dialog[open]) {
   border-radius: 18px;
   margin-left: 5px;
 }
-.v6 .coupons button:is(.active, .blue) span:after {
+.v6 .coupons button[role="switch"].active span:after {
   background:
     radial-gradient(circle at 21px, #fff 5px, transparent 6px), currentColor;
 }

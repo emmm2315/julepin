@@ -138,13 +138,14 @@ try {
   await click("关闭餐位费");
   await click("更换优惠");
   await click("满 300 减 40");
-  await click("人设专属蛋");
+  await click("尾差与彩蛋");
   await shot("egg");
   await click("自定义彩蛋");
   await host.getByLabel("自定义称号").fill("火锅之星");
   await click("保存并立即开奖");
   await host.locator(".seal").waitFor();
   await shot("lucky");
+  await click("尾差与彩蛋");
   await click("自动补齐");
   await host.locator(".cards article").nth(4).waitFor();
   await host.locator(".wall").screenshot({ path: "test-results/wall.png" });

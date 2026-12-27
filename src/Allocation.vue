@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import {
   Undo2,
   CircleHelp,
@@ -42,6 +42,31 @@ const active = ref(
   drag = ref(-1),
   hover = ref(-1),
   stack = ref<Line[][]>([]);
+const hint = ref(""),
+  announcement = ref("");
+function shortcut(event: KeyboardEvent) {
+  if (
+    event.key.toLowerCase() !== "z" ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.shiftKey ||
+    event.altKey ||
+    event.defaultPrevented ||
+    popup.value
+  )
+    return;
+  const target = event.target as HTMLElement;
+  if (
+    target.closest("input,textarea,select,[contenteditable],dialog") ||
+    !document.querySelector(".tray,.personal")?.getClientRects().length
+  )
+    return;
+  if (stack.value.length) {
+    event.preventDefault();
+    undo();
+  }
+}
+onMounted(() => window.addEventListener("keydown", shortcut));
+onUnmounted(() => window.removeEventListener("keydown", shortcut));
 const line = computed(() => rows.value[active.value]);
 const ids = (l: Line) =>
   people.map((m, i) => (excluded(l, m, i) ? -1 : i)).filter((i) => i >= 0);
@@ -89,6 +114,7 @@ function refresh() {
 }
 watch(active, refresh, { immediate: true });
 function remember() {
+  announcement.value = "";
   stack.value.push(clone(rows.value));
   if (stack.value.length > 40) stack.value.shift();
 }
@@ -96,6 +122,7 @@ function undo() {
   if (stack.value.length) {
     props.d.Lines = stack.value.pop()!;
     refresh();
+    announcement.value = "已撤销上次分配";
   }
 }
 function cycle(n: number) {
@@ -108,23 +135,36 @@ function cycle(n: number) {
   if (old >= 0) l.Weights[old]--;
   l.Weights[j]++;
   owners.value[n] = j;
+  announcement.value =
+    l.Name + " · 第 " + (n + 1) + " " + units(l) + " 分给了" + people[j].Name;
+}
+function donor(l: Line, j: number) {
+  if (sum(l.Weights) < l.Qty) return -1;
+  const weights = l.Weights.map((v, i) => (i === j ? 0 : v));
+  const highest = Math.max(...weights);
+  return highest ? weights.indexOf(highest) : -1;
+}
+function stepLabel(l: Line, j: number, amount: number) {
+  const from = amount > 0 ? donor(l, j) : -1;
+  const action =
+    from >= 0
+      ? "从" + people[from].Name + "转 1 " + units(l) + "给" + people[j].Name
+      : people[j].Name + (amount > 0 ? "增加" : "减少") + " 1 " + units(l);
+  return l.Name + " · " + action;
 }
 function update(k: number, j: number, amount: number) {
   const l = rows.value[k];
   if (excluded(l, people[j], j)) return;
+  const from = l.Units && amount > 0 ? donor(l, j) : -1;
+  if (l.Units && amount > 0 && sum(l.Weights) >= l.Qty && from === -1) return;
   remember();
   if (!l.Units) l.Weights[j] = Number(amount > 0);
-  else if (amount < 0) l.Weights[j] = Math.max(0, l.Weights[j] - 1);
   else {
-    if (sum(l.Weights) >= l.Qty) {
-      const donor = l.Weights.map((v, i) => (i === j ? 0 : v));
-      if (!Math.max(...donor)) {
-        stack.value.pop();
-        return;
-      }
-      l.Weights[donor.indexOf(Math.max(...donor))]--;
-    }
-    l.Weights[j]++;
+    const text = stepLabel(l, j, amount);
+    if (from >= 0) l.Weights[from]--;
+    l.Weights[j] = Math.max(0, l.Weights[j] + amount);
+    announcement.value =
+      text + "，" + people[j].Name + "现有 " + l.Weights[j] + " " + units(l);
   }
   refresh();
 }
@@ -192,14 +232,15 @@ function move(k: number, add: boolean) {
   if (add === !!l.Weights[person.value]) return;
   update(k, person.value, add ? 1 : -1);
 }
-const colors = [
-  "#e2512a",
-  "#537bce",
-  "#218266",
-  "#8952c5",
-  "#ad5b17",
-  "#cb4174",
-];
+const colors = ["#c6451b", "#325cab", "#167658"];
+function stepHint(l: Line, j: number, amount: number) {
+  hint.value = stepLabel(l, j, amount);
+  announcement.value = "";
+}
+watch([active, byPerson], () => {
+  hint.value = "";
+  announcement.value = "";
+});
 </script>
 <template>
   <div class="title">
@@ -223,7 +264,12 @@ const colors = [
       </p>
     </div>
     <div class="row">
-      <button :disabled="!stack.length" @click="undo">
+      <button
+        :disabled="!stack.length"
+        @click="undo"
+        aria-keyshortcuts="Control+Z Meta+Z"
+        title="撤销上次分配（Ctrl+Z）"
+      >
         <Undo2 />撤销 {{ stack.length || "" }}</button
       ><button @click="reset(true)"><RotateCcw />恢复智能分配</button
       ><button @click="reset(false)"><Users />全桌均分</button>
@@ -239,6 +285,7 @@ const colors = [
       </div>
       <button
         class="dish"
+        :aria-pressed="active === k"
         v-for="(l, k) in rows"
         :class="{ selected: active === k }"
         draggable="true"
@@ -279,7 +326,22 @@ const colors = [
           ><strong class="end orange">{{ money(line.Amount) }}</strong>
         </div>
         <div v-if="line.Units" class="bottles">
-          <button v-for="(j, k) in owners" @click="cycle(k)">
+          <button
+            v-for="(j, k) in owners"
+            :disabled="
+              ids(line).length === 0 || (ids(line).length === 1 && j >= 0)
+            "
+            :aria-label="
+              line.Name +
+              ' 第 ' +
+              (k + 1) +
+              units(line) +
+              '，' +
+              (people[j]?.Name || '未分配') +
+              '，轮换归属'
+            "
+            @click="cycle(k)"
+          >
             <Face v-if="j >= 0" :i="j" /><span
               >第 {{ k + 1 }} {{ units(line) }}<br />{{
                 people[j]?.Name || "未分配"
@@ -333,6 +395,7 @@ const colors = [
           }}</strong>
           <button
             class="who"
+            :aria-pressed="!line.Units ? !!line.Weights[j] : undefined"
             @click="!line.Units && update(active, j, line.Weights[j] ? -1 : 1)"
             :disabled="line.Units || !!excluded(line, m, j)"
           >
@@ -365,6 +428,12 @@ const colors = [
             <template v-else-if="line.Units && !excluded(line, m, j)"
               ><button
                 class="step end"
+                :aria-label="stepLabel(line, j, -1)"
+                :title="stepLabel(line, j, -1)"
+                @focus="stepHint(line, j, -1)"
+                @mouseenter="stepHint(line, j, -1)"
+                @blur="hint = ''"
+                @mouseleave="hint = ''"
                 :disabled="!line.Weights[j]"
                 @click="update(active, j, -1)"
               >
@@ -372,6 +441,12 @@ const colors = [
               >{{ line.Weights[j] }} {{ units(line)
               }}<button
                 class="step primary"
+                :aria-label="stepLabel(line, j, 1)"
+                :title="stepLabel(line, j, 1)"
+                @focus="stepHint(line, j, 1)"
+                @mouseenter="stepHint(line, j, 1)"
+                @blur="hint = ''"
+                @mouseleave="hint = ''"
                 :disabled="line.Weights[j] >= line.Qty"
                 @click="update(active, j, 1)"
               >
@@ -381,9 +456,18 @@ const colors = [
           </div>
         </div>
       </div>
-      <button class="text end" @click="popup = 'rules'">
-        <CircleHelp />规则说明
-      </button>
+      <div class="row">
+        <span class="green" role="status">{{
+          announcement ||
+          hint ||
+          (line.Units && complete(line)
+            ? "已分完，加号会从其他成员转来一" + units(line)
+            : "")
+        }}</span
+        ><button class="text end" @click="popup = 'rules'">
+          <CircleHelp />规则说明
+        </button>
+      </div>
     </section>
   </div>
   <template v-else
@@ -391,11 +475,13 @@ const colors = [
       <button
         v-for="(m, j) in people"
         :class="{ selected: person === j }"
+        :aria-pressed="person === j"
         @click="person = j"
       >
         <Face :i="j" />{{ m.Name }} <b>{{ money(gross[j]) }}</b>
       </button>
     </div>
+    <p class="green" role="status">{{ announcement || hint }}</p>
     <div class="grid personal">
       <section
         v-for="inside in [true, false]"
@@ -419,7 +505,10 @@ const colors = [
             <template v-for="(r, k) in exact"
               ><button
                 v-if="r[person]"
-                :style="{ flex: r[person], background: colors[k % 6] }"
+                :style="{
+                  flex: r[person],
+                  background: colors[k % colors.length],
+                }"
                 :aria-label="rows[k].Name"
                 @mouseenter="hover = k"
                 @mouseleave="hover = -1"
@@ -449,6 +538,12 @@ const colors = [
             <b class="end">{{ money(exact[k][person]) }}</b>
             <button
               v-if="inside && l.Units"
+              :aria-label="stepLabel(l, person, 1)"
+              :title="stepLabel(l, person, 1)"
+              @focus="stepHint(l, person, 1)"
+              @mouseenter="stepHint(l, person, 1)"
+              @blur="hint = ''"
+              @mouseleave="hint = ''"
               @click="update(k, person, 1)"
               :disabled="l.Weights[person] >= l.Qty"
             >
@@ -456,6 +551,11 @@ const colors = [
             </button>
             <button
               :disabled="!!excluded(l, people[person], person)"
+              :aria-label="
+                l.Units
+                  ? stepLabel(l, person, inside ? -1 : 1)
+                  : people[person].Name + (inside ? '移出' : '加入') + l.Name
+              "
               @click="move(k, !inside)"
             >
               {{ inside ? (l.Units ? "减一份" : "移出") : "加入" }}

@@ -498,7 +498,7 @@ watchPostEffect(() => {
             @click="edit.Amount = Math.max(1, edit.Amount - 100)"
           >
             −</button
-          ><Money v-model="edit.Amount" /><button
+          ><Money aria-label="行金额（元）" v-model="edit.Amount" /><button
             type="button"
             @click="edit.Amount = Math.min(10000000, edit.Amount + 100)"
           >
