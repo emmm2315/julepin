@@ -30,6 +30,9 @@ export type Shop = {
 };
 export type Line = {
   Source?: number;
+  // Local links between an editable order line and a member's suggestion.
+  wishFrom?: number;
+  wishSnapshot?: string;
   Name: string;
   Kind: string;
   At: string;

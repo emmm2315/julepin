@@ -92,7 +92,7 @@ const table = ref(""),
   arrival = ref(party.Start);
 const booking = ref(""),
   editing = ref(false),
-  undo = ref<Line[]>();
+  undo = ref<{ index: number; line: Line }>();
 const cacheKey = "jlp:" + party.ID + ":" + party.Stage;
 const cache = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
 const restored = ref(false);
@@ -179,8 +179,38 @@ const amount = (l: Line) => l.Amount * (order ? l.Qty : 1);
 const total = computed(() => sum(d.value.Lines.map(amount)));
 const over = computed(() => total.value - party.Budget * party.Members.length);
 function remove(i: number) {
-  undo.value = clone(d.value.Lines);
+  undo.value = { index: i, line: d.value.Lines[i] };
   d.value.Lines.splice(i, 1);
+}
+function restoreLine() {
+  const deleted = undo.value;
+  if (!deleted || d.value.Lines.length >= 100) return;
+  d.value.Lines.splice(deleted.index, 0, deleted.line);
+  undo.value = undefined;
+}
+function adopted(seat: number) {
+  return d.value.Lines.find((l) => l.wishFrom === seat);
+}
+function adopt(seat: number, wish: Line) {
+  if (adopted(seat)) return;
+  const empty = d.value.Lines.findIndex(
+    (l) =>
+      !l.Name &&
+      !l.Amount &&
+      !l.Note &&
+      l.Kind === "菜品" &&
+      l.Qty === 1 &&
+      l.At === party.Start,
+  );
+  const row = {
+    ...clone(wish),
+    wishFrom: seat,
+    wishSnapshot: JSON.stringify(wish),
+  };
+  if (empty >= 0) d.value.Lines.splice(empty, 1, row);
+  else if (d.value.Lines.length < 100) d.value.Lines.push(row);
+  else return;
+  if (undo.value?.line.wishFrom === seat) undo.value = undefined;
 }
 function reset(l: Line) {
   l.Units = false;
@@ -242,58 +272,62 @@ function submit(action: string, text = "") {
   <form v-if="order" @submit.prevent="save()" class="grid">
     <section>
       <div class="row">
-        <h2>{{ order ? "共享点菜" : "核对小票" }}</h2>
+        <h2>共享点菜</h2>
         <button
           class="end"
           type="button"
           v-if="undo"
-          @click="
-            d.Lines = undo;
-            undo = undefined;
-          "
+          :disabled="d.Lines.length >= 100"
+          @click="restoreLine"
         >
           撤销删除
         </button>
       </div>
-      <p>
-        {{
-          order
-            ? "按单价和份数自动计算小计。"
-            : "行金额是该项总价，调整份数不会改变行金额。"
-        }}
-      </p>
-      <template v-if="order" v-for="m in e.Members"
-        ><div v-if="m.Wish" class="entry">
+      <p>按单价和份数计算小计。每条心愿只采纳一次，追加请调整份数。</p>
+      <template v-for="(m, seat) in e.Members">
+        <div class="entry" v-if="m.Wish">
           <div>
             {{ m.Name }} 想吃 {{ m.Wish.Name }} × {{ m.Wish.Qty }}
             <p>{{ m.Wish.Note }}</p>
+            <p
+              class="warn"
+              v-if="
+                adopted(seat) &&
+                adopted(seat)?.wishSnapshot !== JSON.stringify(m.Wish)
+              "
+            >
+              心愿已变更，请核对下方明细。原订单未自动改动。
+            </p>
           </div>
+          <small v-if="adopted(seat)" class="end"
+            >已加入 {{ adopted(seat)?.Qty }} 份</small
+          >
           <button
+            v-else
             type="button"
             class="end"
-            @click="
-              d.Lines = [
-                ...d.Lines.filter((l) => l.Name || l.Amount || l.Note),
-                clone(m.Wish),
-              ]
-            "
+            @click="adopt(seat, m.Wish)"
+            :disabled="d.Lines.length >= 100"
           >
             加入订单
           </button>
-        </div></template
-      >
+        </div>
+      </template>
       <div class="item" v-for="(l, i) in d.Lines" :key="rowKey(l)">
-        <p
-          class="warn"
-          v-if="sample && l.Name === '精酿啤酒' && l.Amount === 7800"
-        >
-          模拟识别有误 · 原票酒水 76 元，请核对
-        </p>
         <p v-if="conflicts(l)" class="warn">
           菜名匹配到忌口 · {{ conflicts(l) }}，请向店员核实
         </p>
         <div class="row">
           <b>明细 {{ i + 1 }}　{{ money(amount(l)) }}</b
+          ><template v-if="l.wishFrom !== undefined"
+            ><small>{{ e.Members[l.wishFrom].Name }} 的心愿</small>
+            <button
+              type="button"
+              :disabled="!Number.isInteger(l.Qty) || l.Qty < 1 || l.Qty >= 999"
+              @click="l.Qty++"
+            >
+              再加一份
+            </button></template
           ><button class="end text" type="button" @click="remove(i)">
             删除
           </button>
@@ -348,7 +382,12 @@ function submit(action: string, text = "") {
           }}
         </p>
       </div>
-      <button type="button" class="full" @click="d.Lines.push(fresh())">
+      <button
+        type="button"
+        class="full"
+        @click="d.Lines.push(fresh())"
+        :disabled="d.Lines.length >= 100"
+      >
         ＋ 新增明细
       </button>
     </section>
@@ -411,7 +450,7 @@ function submit(action: string, text = "") {
             (!order && (total !== d.Total || d.Discount > d.Total))
           "
         >
-          {{ order ? "保存订单并核票" : "确认小票并分账" }}
+          保存订单并核票
         </button>
       </section>
       <section>

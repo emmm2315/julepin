@@ -83,6 +83,44 @@ const shops = ref<Shop[]>(
 watch(shops, (v) => sessionStorage.setItem(shopKey, JSON.stringify(v)), {
   deep: true,
 });
+const sampleRows = ref<Shop[]>([]);
+function hasShopData(s: Shop) {
+  return !!(s.Name || s.Place || s.Price || s.Note || s.Kind);
+}
+const availableSlots = computed(
+  () => 12 - shops.value.filter(hasShopData).length,
+);
+function shopExists(s: Shop) {
+  return shops.value.some(
+    (row) => row.Name.trim().toLowerCase() === s.Name.trim().toLowerCase(),
+  );
+}
+function addShops(items: Shop[], sample = false) {
+  const valid = shops.value.filter(hasShopData);
+  const added = items
+    .filter((s) => !shopExists(s))
+    .slice(0, availableSlots.value)
+    .map((s) => clone(s));
+  if (!added.length) {
+    toast(availableSlots.value ? "候选中已有这些餐厅" : "最多添加 12 家餐厅");
+    return;
+  }
+  shops.value = [...valid, ...added];
+  if (sample) {
+    sampleRows.value = added;
+    toast("已追加 " + added.length + " 家示例，保留原有候选");
+  }
+}
+function undoSamples() {
+  shops.value = shops.value.filter(
+    (row) =>
+      !sampleRows.value.includes(row) ||
+      !demo.some((item) => JSON.stringify(item) === JSON.stringify(row)),
+  );
+  if (!shops.value.length) shops.value = [shop(), shop()];
+  sampleRows.value = [];
+  toast("已撤销未编辑的示例餐厅");
+}
 const duplicateShop = (i: number) =>
   shops.value.findIndex(
     (s) =>
@@ -138,6 +176,7 @@ watch(
     ) {
       shops.value = clone(e.value.Shops);
     }
+    sampleRows.value = [];
     voteDialog.value = "";
   },
 );
@@ -558,11 +597,29 @@ function reuse() {
           <form @submit.prevent="send('start', { Shops: shops })">
             <div class="row">
               <h2>候选餐厅</h2>
-              <button class="end" type="button" @click="shops = clone(demo)">
-                填入示例餐厅
+              <button
+                v-if="sampleRows.length"
+                type="button"
+                class="text"
+                @click="undoSamples"
+              >
+                撤销示例
+              </button>
+              <button
+                class="end"
+                type="button"
+                :disabled="!availableSlots || demo.every(shopExists)"
+                @click="addShops(demo, true)"
+              >
+                {{ shops.some(hasShopData) ? "追加示例餐厅" : "填入示例餐厅" }}
               </button>
             </div>
-            <p>至少两家，可自行录入。开始投票后关闭加入和偏好修改。</p>
+            <p>
+              至少两家。示例会去重追加，不覆盖已填内容。开始投票后关闭加入和偏好修改。
+            </p>
+            <p v-if="!availableSlots" class="warn">
+              已达 12 家上限，请移除一家后再添加。
+            </p>
             <template v-for="m in e.Members"
               ><div class="entry" v-if="m.Nomination">
                 <div>
@@ -575,15 +632,8 @@ function reuse() {
                 <button
                   class="end"
                   type="button"
-                  :disabled="shops.some((s) => s.Name === m.Nomination?.Name)"
-                  @click="
-                    shops = [
-                      ...shops.filter(
-                        (s) => s.Name || s.Place || s.Price || s.Note || s.Kind,
-                      ),
-                      clone(m.Nomination),
-                    ]
-                  "
+                  :disabled="!availableSlots || shopExists(m.Nomination)"
+                  @click="addShops([m.Nomination])"
                 >
                   加入候选
                 </button>
@@ -654,9 +704,7 @@ function reuse() {
           </div>
           <p v-if="waiting.length">
             等待
-            {{
-              waiting.map((m) => m.Name).join("、")
-            }}
+            {{ waiting.map((m) => m.Name).join("、") }}
             投票。临时无法投票的成员可在右侧跳过本轮，仍保留就餐资格。
           </p>
           <p v-else>
@@ -667,7 +715,7 @@ function reuse() {
             <img :src="photo(s)" alt="" />
             <div>
               <strong>{{ s.Name }}</strong>
-              <p>{{ s.Kind }} · {{ money(s.Price) }} / 人</p>
+              <p>{{ s.Kind ? s.Kind + " · " : "" }}{{ money(s.Price) }} / 人</p>
             </div>
             <b class="end">{{ votes[i] }} 票</b>
           </div>
@@ -817,9 +865,7 @@ function reuse() {
           将清空本轮投票和跳过记录，恢复原候选餐厅。所有成员和偏好都保留，大家可以重新加入、修改偏好，下一轮需重新投票。
         </p>
         <p v-else>
-          {{
-            e.Members[pendingSeat].Name
-          }}
+          {{ e.Members[pendingSeat].Name }}
           暂不参与本轮选店。不会替这位成员投票，也不会移出分账。锁店前本人可以直接投票，你也可以恢复其投票资格。
         </p>
         <div class="foot">

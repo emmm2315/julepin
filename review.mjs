@@ -324,3 +324,45 @@ test("HE03: missing voters can return or skip without losing their seats", async
   assert.equal(v.Members.length, 2);
   assert.equal(v.Members[1].Vote, 0);
 });
+
+test("HE06: examples append, deduplicate and undo without destroying manual candidates", async (t) => {
+  const { h, url } = await party(t);
+  await h.goto(url);
+  const names = h.getByLabel("店名");
+  await names.first().fill("松林小馆");
+  await h.getByLabel("人均（元）").first().fill("76");
+  await h.getByLabel("推荐理由").first().fill("有包间");
+  await click(h, "追加示例餐厅");
+  assert.equal(await names.count(), 4);
+  await names.nth(1).fill("改名的示例");
+  await click(h, "撤销示例");
+  assert.equal(await names.count(), 2);
+  assert.equal(await names.nth(1).inputValue(), "改名的示例");
+  await names.nth(1).fill("山城老巷火锅");
+  await click(h, "追加示例餐厅");
+  await h.reload();
+  await names.nth(3).waitFor();
+  assert.equal(await names.count(), 4);
+  assert.equal(await names.first().inputValue(), "松林小馆");
+  assert.equal(await h.getByLabel("人均（元）").first().inputValue(), "76");
+  assert.equal(await h.getByLabel("推荐理由").first().inputValue(), "有包间");
+});
+test("HE07: adopting a wish once, deliberate quantity changes and deletion are distinct", async (t) => {
+  const { h, m, order, url, send } = await party(t);
+  await order();
+  await send(m, "wish", { Order: [dish()] });
+  await h.goto(url);
+  await h.getByRole("button", { name: "加入订单" }).dblclick();
+  assert.equal(await h.getByLabel("菜名").count(), 1);
+  await h.getByText("已加入 1 份").waitFor();
+  await click(h, "再加一份");
+  assert.match(await h.locator("aside .entry").first().innerText(), /56.00/);
+  await h.reload();
+  await h.getByText("已加入 2 份").waitFor();
+  await click(h, "删除");
+  await h.getByText("加入订单").waitFor();
+  await click(h, "撤销删除");
+  await h.getByText("已加入 2 份").waitFor();
+  assert.equal(await h.getByLabel("菜名").count(), 1);
+  await shot(h, "wish");
+});

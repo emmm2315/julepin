@@ -53,10 +53,11 @@ try {
   await m.getByText(/已提交 老街烧烤/).waitFor();
   await h.reload();
   await click(h, "加入候选");
-  await click(h, "填入示例餐厅");
-  await fill(h, "店名", "山城老巷火锅", 1);
+  await click(h, "追加示例餐厅");
+  assert.equal(await h.getByLabel("店名").first().inputValue(), "老街烧烤");
+  await fill(h, "店名", "老街烧烤", 1);
   assert(await h.getByText("开始投票", { exact: true }).isDisabled());
-  await fill(h, "店名", "潮汕鲜切牛肉锅", 1);
+  await fill(h, "店名", "山城老巷火锅", 1);
   await click(h, "开始投票");
   await click(h, "去投票");
   await click(h, "投给这家");
