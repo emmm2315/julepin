@@ -72,17 +72,24 @@ export type Bill = Draft & {
   Rebate: number[];
   Service: number[];
 };
-export type Summary = {
+type EventInfo = {
   ID: number;
   Title: string;
   Start: string;
   Zone: string;
   Stage: string;
   Budget: number;
-  Seat: number;
-};
-export type Party = Summary & {
   Example: boolean;
+};
+export type Summary = EventInfo & {
+  Seat: number;
+  People: number;
+  Voted: boolean;
+  Skipped: boolean;
+  Venue: string;
+  Photo: string;
+};
+export type Party = EventInfo & {
   Code: string;
   Me: number;
   Revision: number;
@@ -170,7 +177,7 @@ export async function api<T = Party>(path = "", data?: object): Promise<T> {
     );
   return body;
 }
-export const photo = (s: Shop) =>
+export const photo = (s: Pick<Shop, "Photo">) =>
   "/" +
   (["beef", "pot", "grill"].includes(s.Photo) ? s.Photo : "feast") +
   ".jpg";

@@ -89,11 +89,27 @@ func router(db *gorm.DB) *gin.Engine {
 	api.GET("", func(c *gin.Context) {
 		var rows []struct {
 			ID                        uint
-			Seat                      int
+			Seat, People              int
 			Title, Stage, Start, Zone string
 			Budget                    int
+			Example, Voted, Skipped   bool
+			Venue, Photo              string
 		}
-		err := db.Table("records").Select("records.id, seat, data->>'Title' AS title,data->>'Stage' AS stage,data->>'Start' AS start,data->>'Zone' AS zone,data->>'Budget' AS budget").Joins("JOIN accesses ON accesses.record_id=records.id").Where("session=?", c.GetString("session")).Order("records.id DESC").Scan(&rows).Error
+		// List only the current session's summary and vote status. Candidate
+		// zero is not the winning venue until voting has actually finished.
+		err := db.Table("records").Select(`
+			records.id, seat, data->>'Title' AS title, data->>'Stage' AS stage,
+			data->>'Start' AS start, data->>'Zone' AS zone, data->>'Budget' AS budget,
+			coalesce((data->>'Example')::boolean, false) AS example,
+			jsonb_array_length(data->'Members') AS people,
+			coalesce((data->'Members'->seat::int->>'Vote')::int, 0) > 0 AS voted,
+			coalesce((data->'Members'->seat::int->>'Skipped')::boolean, false) AS skipped,
+			CASE WHEN data->>'Stage' NOT IN ('邀请','投票')
+				THEN data->'Shops'->((data->>'Winner')::int)->>'Name' END AS venue,
+			CASE WHEN data->>'Stage' NOT IN ('邀请','投票')
+				THEN data->'Shops'->((data->>'Winner')::int)->>'Photo' END AS photo`).
+			Joins("JOIN accesses ON accesses.record_id=records.id").
+			Where("session=?", c.GetString("session")).Order("records.id DESC").Scan(&rows).Error
 		if err != nil {
 			c.JSON(500, gin.H{"error": "读取失败"})
 			return
@@ -144,7 +160,7 @@ func router(db *gorm.DB) *gin.Engine {
 				e = Event{Code: row.Code, Title: strings.TrimSpace(x.Title), Start: x.Start, Zone: x.Zone, Budget: x.Budget, Note: x.Note, Stage: "邀请", Members: []Member{{Person: x.Profile}}}
 			} else {
 				q := tx.Model(&Record{})
-				if op != "" {
+				if op != "" && op != "preview" {
 					q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 				}
 				if op == "join" {

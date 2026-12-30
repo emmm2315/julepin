@@ -4,14 +4,9 @@ import {
   Soup,
   Plus,
   ArrowRight,
-  CalendarDays,
-  MapPin,
   Users,
   ClipboardCopy,
-  Wallet,
-  History,
   Check,
-  Utensils,
   Beer,
   Clock,
 } from "lucide-vue-next";
@@ -34,17 +29,16 @@ import {
 import Modal from "./Modal.vue";
 import Money from "./Money.vue";
 import Accounts from "./Accounts.vue";
+import Dashboard from "./Dashboard.vue";
 const retryDraft = ref(false),
   accounts = ref<InstanceType<typeof Accounts>>();
 const budgetField = ref<InstanceType<typeof Money>>();
 const creating = location.pathname === "/host/new";
 const e = ref<Party>(),
-  list = ref<Summary[]>([]),
+  list = ref<Summary[]>(),
   error = ref(""),
   notice = ref(""),
-  busy = ref(false),
-  filter = ref("全部"),
-  query = ref("");
+  busy = ref(false);
 const editing = ref(false);
 function editInfo() {
   const { Title, Zone, Budget, Start, Note } = e.value!;
@@ -139,17 +133,6 @@ const timeConflict = computed(() =>
         .join("、"),
 );
 const restored = ref(false);
-const visible = computed(() =>
-  list.value.filter(
-    (v) =>
-      (filter.value === "全部" ||
-        (filter.value === "已归档") === (v.Stage === "归档")) &&
-      (v.Title + v.Zone).includes(query.value),
-  ),
-);
-const active = computed(() => list.value.filter((v) => v.Stage !== "归档"));
-const first = computed(() => active.value[0]);
-const link = (v: Summary) => (v.Seat ? "/m/" : "/host/") + v.ID;
 const steps = ["发起聚会", "投票选店", "点菜核对", "分摊费用", "结算回顾"];
 const step = computed(() =>
   ["邀请", "投票", "点菜 核票", "分账", "结算 归档"].findIndex((s) =>
@@ -240,6 +223,12 @@ onMounted(() => {
       { deep: true },
     );
   load();
+  if (!id && !creating) {
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !busy.value) load();
+    });
+    return;
+  }
   setInterval(() => {
     if (
       !document.hidden &&
@@ -328,7 +317,8 @@ function reuse() {
         ><i><Soup /></i>聚乐拼</a
       >
       <nav v-if="!id && !creating">
-        <a class="current" href="/host">聚会首页</a><a href="/join">加入聚会</a>
+        <a class="current" href="/host">聚会首页</a
+        ><a href="#records">聚会记录</a>
       </nav>
       <nav v-else class="steps">
         <span
@@ -354,93 +344,13 @@ function reuse() {
       ><button v-else @click="load">重新同步</button>
     </div>
     <div v-if="notice" role="status" class="toast">{{ notice }}</div>
-    <template v-if="!creating && !id">
-      <div class="title">
-        <div>
-          <h1>我的聚会</h1>
-          <p>
-            {{
-              active.length
-                ? "还有 " + active.length + " 场聚会正在进行"
-                : "约好时间，邀请朋友一起选餐厅。"
-            }}
-          </p>
-        </div>
-        <div class="row">
-          <button :disabled="busy" @click="example">载入五人示例</button
-          ><a class="primary" href="/host/new"><Plus />发起新聚会</a>
-        </div>
-      </div>
-      <div class="grid">
-        <section class="hero">
-          <small
-            ><Utensils />{{
-              first ? first.Stage + "中" : "聚乐拼 · 好友聚餐"
-            }}</small
-          >
-          <h1>{{ first?.Title || "下一顿，和谁一起吃？" }}</h1>
-          <div v-if="first" class="row">
-            <CalendarDays />{{ first.Start.replace("T", " ") }} <MapPin />{{
-              first.Zone
-            }}
-          </div>
-          <p v-else>一起投票选店，按实际消费分账。</p>
-          <div class="row">
-            <a class="primary" :href="first ? link(first) : '/host/new'"
-              >{{ first ? "继续聚会" : "约一场聚餐" }}<ArrowRight /></a
-            ><a class="ghost" href="/join">加入聚会</a>
-          </div>
-        </section>
-        <section>
-          <h2>聚会动态</h2>
-          <div class="entry" v-for="(v, i) in ['进行中', '待结算', '已归档']">
-            <i><component :is="[Users, Wallet, History][i]" /></i
-            ><strong>{{ v }}</strong
-            ><b class="end"
-              >{{
-                [
-                  active.length,
-                  list.filter((x) => x.Stage === "结算").length,
-                  list.length - active.length,
-                ][i]
-              }}
-              场</b
-            >
-          </div>
-        </section>
-      </div>
-      <section>
-        <div class="row">
-          <h2>聚会记录</h2>
-          <input class="search" v-model="query" placeholder="搜索名称或商圈" />
-          <div class="segments end">
-            <button
-              v-for="t in ['全部', '进行中', '已归档']"
-              :class="{ on: filter === t }"
-              @click="filter = t"
-            >
-              {{ t }}
-            </button>
-          </div>
-        </div>
-        <a class="entry" v-for="v in visible" :href="link(v)"
-          ><img src="/feast.jpg" alt="" />
-          <div>
-            <strong>{{ v.Title }}</strong>
-            <p>{{ v.Start.replace("T", " ") }} · {{ v.Zone }}</p>
-          </div>
-          <small class="end">{{ v.Stage }}</small><span>{{
-            v.Seat ? "成员" : "发起人"
-          }}</span
-          ><ArrowRight
-        /></a>
-        <p class="empty" v-if="!visible.length">
-          {{
-            list.length ? "没有匹配的聚会" : "创建或加入后，聚会会显示在这里。"
-          }}
-        </p>
-      </section>
-    </template>
+    <Dashboard
+      v-if="!creating && !id"
+      :list="list"
+      :busy="busy"
+      :error="error"
+      @example="example"
+    />
     <form v-else-if="creating" @submit.prevent="send('')">
       <div class="title">
         <div>

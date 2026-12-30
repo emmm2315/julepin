@@ -9,6 +9,8 @@ import {
   start,
   dish,
   read,
+  post,
+  profile,
 } from "./ui-fixture.mjs";
 
 const url = (id) => base + "/m/" + id;
@@ -482,4 +484,75 @@ test("重选同一优惠和餐位档位只清除相应的金额错误", async (t
   await click(h, "应用餐位费 ¥7.50");
   await click(h, "确认并生成结算账单");
   await byButton(h, "发布账单").waitFor();
+});
+
+test("首页分开统计实际聚会和练习，优先本人待投票，搜索命中已选餐厅", async (t) => {
+  const { h, m, id, send } = await settlement(t);
+  const sample = await post(m, "", { Example: true });
+  const poll = await post(m, "", {
+    Title: "跨年选店",
+    Zone: "南门",
+    Start: start,
+    Budget: 9000,
+    Profile: profile("小雪"),
+  });
+  const opened = await post(m, "/" + poll.ID + "/start", {
+    Revision: poll.Revision,
+    Shops: [
+      { Name: "尚未选定的餐厅", Price: 4500 },
+      { Name: "面馆", Price: 4800 },
+    ],
+  });
+  const later = await post(m, "", {
+    Title: "聚餐预告",
+    Zone: "西门",
+    Start: start,
+    Budget: 8000,
+    Profile: profile("小雪"),
+  });
+  await post(m, "", { Example: true });
+  await m.goto(base + "/host");
+  const hero = m.locator(".hero");
+  await hero.getByRole("link", { name: "去投票" }).waitFor();
+  assert.equal(
+    await hero.locator(".primary").evaluate((a) => a.href),
+    url(poll.ID),
+  );
+  const rows = m.locator("a.event-entry");
+  assert.equal(await rows.count(), 3);
+  const stats = m.locator(".stats button b");
+  assert.deepEqual(await stats.allTextContents(), ["2 场", "1 场", "0 场"]);
+  const search = m.getByLabel("搜索聚会、商圈或餐厅");
+  await search.fill(" 尚未选定的餐厅 ");
+  assert.equal(await rows.count(), 0);
+  await search.fill(" 松林小馆 ");
+  assert.equal(await rows.count(), 1);
+  assert.equal(await rows.first().evaluate((a) => a.href), url(id));
+  await click(m, "清除搜索");
+  assert.equal(
+    await rows.filter({ hasText: later.Title }).getAttribute("href"),
+    "/host/" + later.ID,
+  );
+  await m.locator(".segments button").filter({ hasText: "示例" }).click();
+  assert.equal(await rows.count(), 2);
+  assert.match(await rows.last().innerText(), new RegExp("#" + sample.ID));
+  await fits(m, [320, 360, 390, 414, 768, 825, 1024, 1366]);
+  await m.locator(".stats button").filter({ hasText: "待结算" }).click();
+  assert.equal(await rows.count(), 1);
+  await post(m, "/" + poll.ID + "/vote", {
+    Revision: opened.Revision,
+    Round: opened.Round,
+    Value: 1,
+  });
+  await m.reload();
+  await hero.getByRole("link", { name: "查看凭证" }).waitFor();
+  assert.equal(await hero.locator(".primary").evaluate((a) => a.href), url(id));
+  await send(h, "collect", { Value: 9200 });
+  await send(h, "archive");
+  await m.reload();
+  await m.locator(".stats").getByText("1 场").waitFor();
+  assert.deepEqual(await stats.allTextContents(), ["2 场", "0 场", "1 场"]);
+  await m.locator(".stats button").filter({ hasText: "已归档" }).click();
+  assert.equal(await rows.count(), 1);
+  assert.equal(await rows.first().evaluate((a) => a.href), url(id));
 });
