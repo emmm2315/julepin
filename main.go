@@ -16,6 +16,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -55,27 +56,15 @@ func view(e Event, id uint, me int) View {
 		e.Draft = Draft{}
 		e.Log = nil
 		e.Ledger = nil
+		e.Members = slices.Clone(e.Members)
 		for i, m := range e.Members {
 			if i != me {
 				e.Members[i] = Member{Person: Person{Name: m.Name}, Vote: m.Vote, Skipped: m.Skipped, Stars: m.Stars, Review: m.Review}
 			}
 		}
-		for _, b := range e.Bills {
-			for j := range b.Due {
-				if j != me {
-					b.Due[j] = 0
-					b.Rebate[j] = 0
-					b.Service[j] = 0
-					for i := range b.Shares {
-						b.Shares[i][j] = 0
-						b.Lines[i].Weights[j] = 0
-						b.Lines[i].DrinkExceptions = nil
-						if j < len(b.Adjust) {
-							b.Adjust[j] = 0
-						}
-					}
-				}
-			}
+		e.Bills = slices.Clone(e.Bills)
+		for i, b := range e.Bills {
+			e.Bills[i] = b.forMember(me)
 		}
 	}
 	return View{e, id, me}
@@ -187,7 +176,7 @@ func router(db *gorm.DB) *gin.Engine {
 						status = 403
 						return errors.New("请先使用邀请码加入聚会")
 					}
-					if e.Stage != "邀请" || len(e.Members) >= 50 {
+					if e.Stage != "邀请" || len(e.Members) >= maxMembers {
 						return errors.New("邀请已结束或人数已满")
 					}
 					if !x.Profile.check(e.Start) {
@@ -217,6 +206,9 @@ func router(db *gorm.DB) *gin.Engine {
 						return err
 					}
 					if err := e.apply(op, x, me); err != nil {
+						if errors.Is(err, errFormConflict) {
+							status = 409
+						}
 						return err
 					}
 				}
@@ -258,7 +250,17 @@ func router(db *gorm.DB) *gin.Engine {
 			c.JSON(404, gin.H{"error": "未找到聚会，请核对邀请码"})
 			return
 		}
-		c.JSON(200, gin.H{"Title": e.Title, "Start": e.Start, "Zone": e.Zone, "Budget": e.Budget, "Stage": e.Stage, "Count": len(e.Members)})
+		summary := gin.H{"Title": e.Title, "Start": e.Start, "Zone": e.Zone, "Budget": e.Budget, "Stage": e.Stage, "Count": len(e.Members), "Full": len(e.Members) >= maxMembers}
+		var access Access
+		res := db.Where("record_id=? AND session=?", row.ID, c.GetString("session")).Limit(1).Find(&access)
+		if res.Error != nil {
+			c.JSON(500, gin.H{"error": "无法核对加入状态，请重试"})
+			return
+		}
+		if res.RowsAffected > 0 {
+			summary["ID"], summary["Seat"] = row.ID, access.Seat
+		}
+		c.JSON(200, summary)
 	})
 	api.POST("", handle)
 	api.POST("/join", handle)

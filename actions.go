@@ -3,12 +3,17 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
+
+var errFormConflict = errors.New("另一窗口更新了这份表单，请核对两份内容再保存")
 
 type Input struct {
 	AcceptChanges bool
 	Previous      *int
+	FormVersion   *int
+	Target        string
 	Event
 	Profile               Person
 	Index, Value, Version int
@@ -23,6 +28,10 @@ func (e *Event) apply(action string, x Input, me int) error {
 	s := e.Stage
 	if s == "归档" && action != "review" {
 		return errors.New("已归档，账目只读")
+	}
+	form := action == "preferences" || action == "wish" || action == "nominate" || action == "review"
+	if form && x.FormVersion != nil && *x.FormVersion != m.Edits[action] {
+		return errFormConflict
 	}
 	switch action {
 	case "nominate":
@@ -39,8 +48,8 @@ func (e *Event) apply(action string, x Input, me int) error {
 			return bad
 		}
 		l := x.Order[0]
-		if !limit(l.Note, 150) || !valid(l.Name, 40) || l.Qty < 1 || l.Qty > 99 || l.Amount < 0 || l.Amount > 10000000 {
-			return bad
+		if !limit(l.Note, 150) || !valid(l.Name, 40) || !slices.Contains(dishKinds, l.Kind) || l.Qty < 1 || l.Qty > 99 || l.Amount < 0 || l.Amount > maxLineCents || l.Amount*l.Qty > maxLineCents {
+			return errors.New("请检查菜名、分类与份数，预计小计不能超过 10 万元")
 		}
 		m.Wish = &Line{Name: l.Name, Qty: l.Qty, Note: l.Note, Kind: l.Kind, At: e.Start, Amount: l.Amount}
 	case "preferences":
@@ -57,27 +66,56 @@ func (e *Event) apply(action string, x Input, me int) error {
 		}
 		m.Vote = x.Value
 		m.Skipped = false
-	case "confirm", "transfer", "dispute":
+	case "confirm", "transfer", "withdraw-transfer", "dispute":
 		if s != "结算" || m.Issue != "" {
 			return bad
 		}
 		bill := e.Bills[len(e.Bills)-1]
-		if action == "dispute" {
-			if x.Index < 0 || x.Index >= len(bill.Lines) || bill.Shares[x.Index][me] == 0 || !valid(x.Text, 300) {
+		switch action {
+		case "dispute":
+			if !valid(x.Text, 300) {
 				return bad
 			}
-			m.Issue = fmt.Sprintf("第%d版 · %s · %s", len(e.Bills), bill.Lines[x.Index].Name, x.Text)
+			var subject string
+			switch x.Target {
+			case "", "line":
+				if x.Index < 0 || x.Index >= len(bill.Lines) || bill.Shares[x.Index][me] <= 0 {
+					return errors.New("请选择本人参与的消费明细")
+				}
+				subject = fmt.Sprintf("第 %d 行 %s · 个人 %.2f 元", x.Index+1, bill.Lines[x.Index].Name, float64(bill.Shares[x.Index][me])/100)
+			case "service":
+				subject = fmt.Sprintf("餐位及附加费 · %.2f 元", float64(bill.Service[me])/100)
+			case "rebate":
+				subject = fmt.Sprintf("优惠及抹零 · %.2f 元", float64(bill.Rebate[me])/100)
+			case "total":
+				subject = fmt.Sprintf("个人应付 · %.2f 元", float64(bill.Due[me])/100)
+			default:
+				return bad
+			}
+			m.Issue = fmt.Sprintf("第%d版 · %s · %s", len(e.Bills), subject, strings.TrimSpace(x.Text))
 			m.Reply = ""
 			e.Log = append(e.Log, m.Name+" 提出异议："+m.Issue)
-		} else {
-			m.Confirmed = true
-			if action == "transfer" {
-				if !valid(x.Text, 60) || m.Paid >= bill.Due[me] || m.Reported != 0 {
-					return bad
-				}
-				m.Method = x.Text
-				m.Reported = bill.Due[me]
+		case "transfer", "withdraw-transfer":
+			// A partial collection can change the balance without a new bill.
+			if (x.Previous == nil && m.Paid != 0) || (x.Previous != nil && *x.Previous != m.Paid) {
+				return errors.New("实收金额已变化，请核对当前待付金额再操作")
 			}
+			if action == "withdraw-transfer" {
+				if m.Reported == 0 || m.Reported != bill.Due[me] || x.Value != m.Reported {
+					return errors.New("这笔转账标记已变更，无法撤回")
+				}
+				m.Reported, m.Method = 0, ""
+				e.Log = append(e.Log, m.Name+" 撤回了转账标记")
+				break
+			}
+			if !valid(x.Text, 60) || m.Paid >= bill.Due[me] || m.Reported != 0 {
+				return bad
+			}
+			m.Confirmed = true
+			m.Method = x.Text
+			m.Reported = bill.Due[me]
+		case "confirm":
+			m.Confirmed = true
 		}
 	case "review":
 		if s != "归档" || x.Value < 1 || x.Value > 5 || !limit(x.Text, 300) {
@@ -340,6 +378,12 @@ func (e *Event) apply(action string, x Input, me int) error {
 		default:
 			return bad
 		}
+	}
+	if form {
+		if m.Edits == nil {
+			m.Edits = make(map[string]int)
+		}
+		m.Edits[action]++
 	}
 	return nil
 }

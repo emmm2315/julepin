@@ -15,6 +15,7 @@ type Person struct {
 	Drink                   bool
 }
 type Member struct {
+	Edits   map[string]int `json:",omitempty"`
 	Skipped bool
 	Person
 	Nomination                   *Shop
@@ -69,6 +70,42 @@ type Event struct {
 	Log                                   []string
 }
 
+const maxMembers = 50
+const maxLineCents = 10000000
+
+var dishKinds = []string{"", "主食", "菜品", "酒水", "饮料", "其他"}
+
+// Retain the indices needed for disputes, but return only the member's own
+// amounts and dishes. A projection must never modify the shared event.
+func (b Bill) forMember(me int) Bill {
+	own := func(values []int) []int {
+		if len(values) <= me {
+			return nil
+		}
+		v := make([]int, len(values))
+		v[me] = values[me]
+		return v
+	}
+	b.Due, b.Rebate, b.Service, b.Adjust = own(b.Due), own(b.Rebate), own(b.Service), own(b.Adjust)
+	b.Lines = slices.Clone(b.Lines)
+	b.Shares = slices.Clone(b.Shares)
+	for i, l := range b.Lines {
+		b.Shares[i] = own(b.Shares[i])
+		if len(b.Shares[i]) <= me || b.Shares[i][me] == 0 {
+			b.Lines[i] = Line{}
+			continue
+		}
+		l.Weights = own(l.Weights)
+		l.DrinkExceptions = nil
+		l.Note = ""
+		b.Lines[i] = l
+	}
+	if b.Lucky != me+1 {
+		b.Lucky, b.Stamp = 0, ""
+	}
+	return b
+}
+
 func valid(s string, n int) bool { return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= n }
 func date(s string) bool         { _, err := time.Parse("2006-01-02T15:04", s); return err == nil }
 func (p Person) check(start string) bool {
@@ -112,7 +149,7 @@ func (e Event) checkLines(lines []Line) error {
 		return errors.New("请填写 1 至 100 条明细")
 	}
 	for _, l := range lines {
-		if !slices.Contains([]string{"", "主食", "菜品", "酒水", "饮料", "其他"}, l.Kind) || !limit(l.Note, 150) || !valid(l.Name, 40) || l.Amount <= 0 || l.Amount > 10000000 || l.Qty < 1 || l.Qty > 999 || !date(l.At) || l.At < e.Start {
+		if !slices.Contains(dishKinds, l.Kind) || !limit(l.Note, 150) || !valid(l.Name, 40) || l.Amount <= 0 || l.Amount > maxLineCents || l.Qty < 1 || l.Qty > 999 || !date(l.At) || l.At < e.Start {
 			return errors.New("请检查菜名、金额、份数和时间，加点不能早于开餐")
 		}
 	}
