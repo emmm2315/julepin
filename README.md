@@ -27,7 +27,9 @@ Pop-Location
 .\start.ps1
 ```
 
-停止应用使用 `.\stop.ps1`。也可独立设置 `JULEPIN_DSN` 连接测试用 PostgreSQL，直接运行 exe。开发前端使用 `npm run dev`，Vite 代理到本机 18681。Go 测试可以在构建前端之前运行，但打包前必须先完成前端构建并重编 Go。两者都准备好且 portable/package 完整时，运行 `python package_release.py` 将重新生成上一级目录中的 Windows 运行包和源码包。
+启动脚本优先使用网页端口 18681、数据库端口 55439。Windows 保留或占用端口时会改用可绑定的本机端口，复用原数据目录。实际网址见启动输出。再次启动会复用当前程序和数据库。网页端口变化后请重新复制邀请链接。浏览器的本地偏好和未提交草稿按端口隔离。停止应用使用 `.\stop.ps1`。
+
+也可独立设置 `JULEPIN_DSN` 连接测试用 PostgreSQL，直接运行 exe。开发前端使用 `npm run dev`，Vite 代理到本机 18681。Go 测试可以在构建前端之前运行，但打包前必须先完成前端构建并重编 Go。两者都准备好且 portable/package 完整时，运行 `python package_release.py` 将重新生成上一级目录中的 Windows 运行包和源码包。
 
 ## 交互评审修复
 
