@@ -1,119 +1,195 @@
-import { useState } from "react";
-import type { Member } from "./shared";
-type Props = {
-  member: Member;
-  dish: boolean;
-  busy: boolean;
-  send: (op: string, body: object) => Promise<void>;
-};
-export default function Suggestions({ member, dish, busy, send }: Props) {
-  const old = dish ? member.Wish : member.Nomination;
-  const [name, setName] = useState(old?.Name || ""),
-    [price, setPrice] = useState(
-      String(
-        ((dish ? member.Wish?.Amount : member.Nomination?.Price) || 0) / 100 ||
-          "",
-      ),
-    ),
-    [qty, setQty] = useState(member.Wish?.Qty || 1),
-    [place, setPlace] = useState(member.Nomination?.Place || ""),
-    [kind, setKind] = useState(
-      dish ? member.Wish?.Kind || "菜品" : member.Nomination?.Kind || "",
-    ),
-    [note, setNote] = useState(old?.Note || "");
+import {
+  type MemberProps,
+  DraftStatus,
+  draftKey,
+  useMemberDraft,
+} from "./memberDraft";
+import { money, parseMoney, type Member } from "./shared";
+
+function suggestion(m: Member, dish: boolean) {
+  const price = dish ? m.Wish?.Amount : m.Nomination?.Price;
+  const item = dish ? m.Wish : m.Nomination;
+  return {
+    name: item?.Name || "",
+    kind: item?.Kind || (dish ? "菜品" : ""),
+    place: dish ? "" : m.Nomination?.Place || "",
+    note: item?.Note || "",
+    price: price ? String(price / 100) : "",
+    qty: String(dish ? m.Wish?.Qty || 1 : 1),
+  };
+}
+export default function Suggestions({ party, busy, send }: MemberProps) {
+  const member = party.Members[party.Me],
+    dish = party.Stage === "点菜";
+  const op = dish ? "wish" : "nominate";
+  const old = suggestion(member, dish);
+  const version = member.Edits?.[op] || 0;
+  const draft = useMemberDraft(draftKey(party, op), old, version);
+  const { value: v, patch } = draft;
+  const qty = Number(v.qty);
+  const amount =
+    dish && !v.price ? { cents: 0, error: "" } : parseMoney(v.price);
+  const total = qty * amount.cents;
+  const invalidQty = !/^\d+$/.test(v.qty) || qty < 1 || qty > 99;
+  const priceError =
+    v.price &&
+    (amount.error || (total > 10000000 ? "预计小计不能超过 10 万元" : ""));
+  const disabled = busy || draft.conflict || !!priceError || invalidQty;
+  const latest = [
+    old.name,
+    old.price ? "¥" + old.price : "未填单价",
+    dish ? old.qty + " 份" : "",
+    old.place,
+    old.kind,
+    old.note,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const difference = amount.cents - party.Budget;
   return (
-    <section>
-      <h2>{dish ? "我的点菜心愿" : "我来提名餐厅"}</h2>
+    <section id="suggestion">
+      <div className="member-heading">
+        <h2>{dish ? "我的点菜心愿" : "我来提名餐厅"}</h2>
+        <span>每人一条</span>
+      </div>
       <p>
-        {old
-          ? "已提交 " + old.Name + "，再次提交会更新建议。"
-          : "每人可提交一条建议，由发起人确认采用。"}
+        {old.name
+          ? "已提交 " + old.name + "，再次提交会更新建议。"
+          : "提交后由发起人确认采用。"}
       </p>
       <form
         onSubmit={(ev) => {
           ev.preventDefault();
-          const item = { Name: name.trim(), Kind: kind, Note: note };
-          const cents = Math.round(Number(price) * 100);
-          send(
-            dish ? "wish" : "nominate",
-            dish
-              ? { Order: [{ ...item, Amount: cents, Qty: qty }] }
-              : { Shops: [{ ...item, Price: cents, Place: place }] },
+          if (disabled || (!dish && !v.price)) return;
+          const item = {
+            Name: v.name.trim(),
+            Kind: v.kind.trim(),
+            Note: v.note.trim(),
+          };
+          draft.submit(() =>
+            send(op, {
+              FormVersion: version,
+              ...(dish
+                ? { Order: [{ ...item, Qty: qty, Amount: amount.cents }] }
+                : {
+                    Shops: [
+                      { ...item, Price: amount.cents, Place: v.place.trim() },
+                    ],
+                  }),
+            }),
           );
         }}
       >
+        <DraftStatus draft={draft} latest={latest} />
         <label>
           {dish ? "菜名" : "餐厅名称"}
           <input
             required
-            maxLength={32}
-            value={name}
-            onChange={(ev) => setName(ev.target.value)}
+            maxLength={dish ? 40 : 32}
+            placeholder={dish ? "例如，菌菇拼盘" : "填写门店全名"}
+            value={v.name}
+            onChange={(ev) => patch({ name: ev.target.value })}
           />
         </label>
-        {dish ? (
-          <>
+        {!dish && (
+          <label>
+            地址
+            <input
+              value={v.place}
+              maxLength={80}
+              placeholder="街道及门牌号（选填）"
+              onChange={(ev) => patch({ place: ev.target.value })}
+            />
+          </label>
+        )}
+        <div className="member-pair">
+          {dish ? (
             <label>
               想点几份
               <input
                 type="number"
+                inputMode="numeric"
                 min="1"
                 max="99"
                 required
-                value={qty || ""}
-                onChange={(ev) => setQty(Number(ev.target.value))}
+                value={v.qty}
+                onChange={(ev) => patch({ qty: ev.target.value })}
               />
             </label>
-            <label>
-              分类
-              <select value={kind} onChange={(ev) => setKind(ev.target.value)}>
+          ) : null}
+          <label>
+            {dish ? "分类" : "菜系"}
+            {dish ? (
+              <select
+                value={v.kind}
+                onChange={(ev) => patch({ kind: ev.target.value })}
+              >
                 {["菜品", "主食", "酒水", "饮料", "其他"].map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>
-            </label>
-          </>
-        ) : (
-          <>
-            <label>
-              地址
+            ) : (
               <input
-                value={place}
-                onChange={(ev) => setPlace(ev.target.value)}
-                maxLength={80}
-              />
-            </label>
-            <label>
-              菜系
-              <input
-                value={kind}
-                onChange={(ev) => setKind(ev.target.value)}
+                value={v.kind}
+                onChange={(ev) => patch({ kind: ev.target.value })}
                 maxLength={30}
+                placeholder="选填"
               />
-            </label>
-          </>
+            )}
+          </label>
+          <label className={dish ? "member-wide" : ""}>
+            {dish ? "预计单价（元，选填）" : "人均（元）"}
+            <input
+              required={!dish}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="0.00"
+              maxLength={14}
+              value={v.price}
+              aria-invalid={!!priceError}
+              aria-describedby={priceError ? "estimate-error" : undefined}
+              onChange={(ev) => patch({ price: ev.target.value })}
+            />
+          </label>
+        </div>
+        {priceError ? (
+          <p id="estimate-error" role="alert" className="field-error">
+            {priceError}
+          </p>
+        ) : (
+          !!amount.cents &&
+          !invalidQty && (
+            <p
+              className={"estimate" + (!dish && difference > 0 ? " warn" : "")}
+              role="status"
+            >
+              {dish
+                ? "预计小计 " + money(total)
+                : "预计全桌 " +
+                  money(amount.cents * party.Members.length) +
+                  " · " +
+                  (difference > 0
+                    ? "人均超出预算 " + money(difference)
+                    : difference < 0
+                      ? "人均低于预算 " + money(-difference)
+                      : "正好符合预算")}
+            </p>
+          )
         )}
-        <label>
-          {dish ? "预计单价（元，选填）" : "人均（元）"}
-          <input
-            required={!dish}
-            type="number"
-            step=".01"
-            min=".01"
-            max="100000"
-            value={price}
-            onChange={(ev) => setPrice(ev.target.value)}
-          />
-        </label>
         <label>
           {dish ? "做法与备注" : "推荐理由"}
           <textarea
-            value={note}
-            onChange={(ev) => setNote(ev.target.value)}
+            rows={2}
+            value={v.note}
             maxLength={150}
+            onChange={(ev) => patch({ note: ev.target.value })}
+            placeholder={
+              dish ? "口味、分量等（选填）" : "例如，有包间，离学校近（选填）"
+            }
           />
         </label>
-        <button disabled={busy} className="primary full">
+        <button disabled={disabled} className="primary full">
           {dish ? "提交点菜心愿" : "提交餐厅提名"}
         </button>
       </form>

@@ -1,0 +1,824 @@
+.member-bar,
+.member {
+  max-width: 640px;
+}
+.member-bar {
+  max-width: 1000px;
+}
+.member-bar .end,
+.member-heading,
+.member-meta,
+.member-meta span,
+.member-draft,
+.member-draft span,
+.member-conflict strong,
+.amount-line,
+.shop-price,
+.vote-progress,
+.member-toggles label,
+.member-jump,
+.member-jump a,
+.member-venue,
+.member-retry,
+.reported {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.member-bar .end {
+  color: #49594e;
+  font-weight: 600;
+}
+.member-bar .end svg,
+.member-meta svg,
+.member-draft svg,
+.member > .member-join .text svg,
+.member h2 svg,
+.member .text svg,
+.member-issue svg {
+  width: 16px;
+  height: 16px;
+}
+.member {
+  padding: 22px 0 55px;
+  font-variant-numeric: tabular-nums;
+}
+.member.has-pair {
+  max-width: 1000px;
+}
+.member section {
+  margin: 0;
+  padding: 22px;
+  scroll-margin-top: 12px;
+}
+.member section + section,
+.member-join section + section {
+  margin-top: 16px;
+}
+.member label {
+  margin: 14px 0 0;
+}
+.member input:not([type="checkbox"]),
+.member select,
+.member textarea {
+  padding: 9px 12px;
+  margin-top: 6px;
+  min-height: 44px;
+}
+.member select {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.member :is(label, div, form, fieldset, span) {
+  min-width: 0;
+}
+.member p,
+.member span,
+.member strong,
+.member button {
+  overflow-wrap: anywhere;
+}
+.member input[type="datetime-local"] {
+  max-width: 100%;
+  text-align: left;
+}
+.member fieldset {
+  border: 0;
+  padding: 0;
+  margin: 14px 0;
+}
+.member legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 7px;
+}
+.member legend span,
+.member-heading > span {
+  font-size: 13px;
+  font-weight: 400;
+  color: #59695f;
+}
+.member-heading,
+.member-draft,
+.amount-line,
+.shop-price,
+.member-jump,
+.reported {
+  justify-content: space-between;
+}
+.member-heading > h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.45;
+}
+.member-heading > *:last-child,
+.member-draft button,
+.member-venue img,
+.shop-price b,
+.amount-line > b,
+.member-retry button {
+  flex-shrink: 0;
+}
+.member .text {
+  background: transparent;
+  gap: 4px;
+}
+.member .full {
+  margin-top: 13px;
+}
+.member .primary {
+  min-height: 46px;
+}
+.member .field-error {
+  margin: 7px 0 0;
+}
+.member-hint,
+.estimate,
+.member-conflict,
+.member-draft {
+  font-size: 13px;
+  border-radius: 10px;
+  line-height: 1.6;
+}
+.member-hint,
+.estimate {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  color: #125f49;
+  background: #edf7f1;
+}
+.member-conflict,
+.estimate.warn {
+  margin: 12px 0 0;
+  padding: 12px;
+  background: #fff1e5;
+  color: #8e330e;
+}
+.member-conflict p {
+  color: #713f2b;
+}
+.member-conflict .row {
+  margin-top: 10px;
+}
+.member-conflict button {
+  flex: auto;
+  font-size: 13px;
+  min-height: 40px;
+}
+.member-draft {
+  background: #f6f7f2;
+  color: #475b4e;
+  margin-top: 12px;
+  padding: 5px 9px;
+  gap: 5px;
+}
+.member-draft span {
+  gap: 4px;
+}
+.member-draft button {
+  font-size: 13px;
+}
+.member-retry {
+  margin-top: 8px;
+  color: #a7360c;
+}
+.member .alert {
+  margin-top: 0;
+  font-size: 14px;
+  gap: 7px;
+}
+.member .alert button {
+  padding: 5px 10px;
+}
+.member-intro {
+  margin-bottom: 17px;
+}
+.member-intro .member-heading > span,
+.invite-scene .member-heading > span {
+  padding: 3px 11px;
+  border-radius: 8px;
+  color: #116347;
+  background: #e0f3e9;
+  font-weight: 600;
+}
+.member-meta {
+  margin-top: 5px;
+  flex-wrap: wrap;
+  gap: 4px 15px;
+  font-size: 14px;
+  color: #5b685f;
+}
+.member-meta span {
+  gap: 5px;
+}
+.member-meta svg {
+  color: #78857a;
+}
+.member-join {
+  max-width: 530px;
+  margin: auto;
+}
+.member-join .join-heading {
+  margin-bottom: 12px;
+}
+.member-join .code-entry {
+  padding: 14px 18px;
+}
+.member-join .code-entry label {
+  margin: 0;
+}
+.member-join .code-entry label input {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.invite-card.invite-scene {
+  background:
+    linear-gradient(90deg, #19241bf5, #212e22c9 48%, #25201345),
+    url("/feast.jpg") center 60% / cover;
+  color: white;
+  padding: 18px 20px;
+  border-radius: 18px;
+  margin: 12px 0;
+}
+.invite-scene h2 {
+  font-size: 22px;
+}
+.invite-scene .member-heading > span {
+  background: white;
+  color: #076448;
+}
+.invite-scene p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fffcf8;
+  margin-top: 6px;
+  font-size: 14px;
+}
+.invite-scene svg {
+  width: 15px;
+  height: 15px;
+}
+.invite-scene p svg:nth-of-type(2) {
+  margin-left: 6px;
+}
+.invite-scene b {
+  font-size: 16px;
+}
+.member-pair,
+.member-toggles,
+.member-bans > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0 12px;
+}
+.member-wide {
+  grid-column: 1/-1;
+}
+.member-toggles {
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.member-toggles label {
+  cursor: pointer;
+  gap: 6px;
+  background: #f7f7f4;
+  padding: 11px 10px;
+  border-radius: 10px;
+  margin: 0;
+  font-size: 14px;
+}
+.member-toggles label:has(input:checked) {
+  background: var(--soft);
+  color: #ac360f;
+}
+.member-toggles svg {
+  width: 16px;
+  height: 16px;
+}
+.member-toggles input {
+  margin-left: auto;
+}
+.member-bans > div {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.member-bans button {
+  font-weight: 500;
+  padding: 6px 0;
+  font-size: 14px;
+}
+.member-jump {
+  display: none;
+}
+.local-action {
+  font-size: 13px;
+  text-align: center;
+  margin-top: 11px;
+}
+.member-venue {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 15px;
+  padding: 13px;
+  gap: 13px;
+}
+.member-venue img {
+  width: 70px;
+  height: 70px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.member-venue p {
+  font-size: 13px;
+  margin-top: 2px;
+}
+.member-venue + section {
+  margin-top: 14px;
+}
+.member-venue strong {
+  font-size: 16px;
+}
+.vote-progress {
+  margin-top: 10px;
+  gap: 12px;
+  color: #58665a;
+  font-size: 13px;
+}
+.vote-progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 7px;
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  accent-color: var(--green);
+}
+.vote-progress progress::-webkit-progress-bar {
+  background: #edf1ea;
+}
+.vote-progress progress::-webkit-progress-value {
+  background: var(--green);
+  border-radius: 8px;
+}
+.member-vote .carousel {
+  margin: 14px 0 12px;
+}
+.shop-scene {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #edece7;
+  margin-bottom: 13px;
+}
+.member .shop-scene img {
+  display: block;
+  width: 100%;
+  height: clamp(160px, 27vh, 275px);
+  margin: 0;
+}
+.shop-scene button {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  border-radius: 50%;
+  background: #1d271ec7;
+  color: white;
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+}
+.shop-scene button:first-of-type {
+  left: 9px;
+}
+.shop-scene button:last-of-type {
+  right: 9px;
+}
+.shop-scene button:focus-visible,
+.shop-index button:focus-visible {
+  outline-offset: -3px;
+}
+.shop-scene span {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  background: #121e16bf;
+  padding: 4px 10px;
+  color: white;
+  font-size: 13px;
+  border-radius: 16px;
+}
+.member-vote .carousel h2 {
+  font-size: 21px;
+}
+.member-vote .carousel p {
+  display: flex;
+  gap: 5px;
+  align-items: flex-start;
+  font-size: 14px;
+}
+.member-vote .carousel svg {
+  margin-top: 2px;
+  width: 16px;
+}
+.shop-price {
+  margin: 3px 0 8px;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.shop-price b {
+  font-size: 19px;
+  color: #bb3d0f;
+}
+.shop-price b span {
+  font-size: 14px;
+  font-weight: 500;
+}
+.shop-price > span {
+  color: var(--green);
+  font-size: 13px;
+}
+.shop-price .warn,
+.shop-list .warn {
+  color: #a7360c;
+}
+.shop-index {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
+  gap: 6px;
+}
+.shop-index button {
+  padding: 6px 0;
+  min-height: 40px;
+  border-radius: 9px;
+}
+.shop-index button.current-shop {
+  background: #fff0e7;
+  color: #b23a0c;
+  border-color: #d94714;
+}
+.shop-index svg {
+  color: var(--green);
+  stroke-width: 3;
+}
+.my-vote {
+  margin-top: 11px;
+  color: #14614b;
+  font-size: 14px;
+}
+.vote-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+.vote-actions .primary {
+  flex: 1;
+}
+.shop-list {
+  margin-top: 15px;
+  display: grid;
+  gap: 8px;
+}
+.shop-list button {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 9px;
+  padding: 9px;
+}
+.shop-list button[aria-current="true"] {
+  border-color: #dd4616;
+  background: #fff8f2;
+}
+.shop-list img {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.shop-list button > span > span {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  margin-top: 3px;
+  color: #677269;
+}
+.shop-list button > span:last-child {
+  text-align: right;
+}
+.shop-list button > span > .voted-label {
+  color: var(--green);
+  font-weight: 600;
+}
+.shop-list button > span > .warn {
+  color: #a7360c;
+}
+.member .empty .text {
+  margin: 8px auto;
+}
+.member .personal-bill {
+  padding: 0 22px 18px;
+}
+.personal-total {
+  background:
+    radial-gradient(circle at 100% 0%, #41725c66, transparent 55%), #1d332b;
+  color: white;
+  margin: 0 -22px 16px;
+  padding: 20px 22px;
+  border-radius: 18px 18px 0 0;
+}
+.personal-total .member-heading h2 {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.personal-total .member-heading span {
+  background: #d8eee2;
+  color: #16513b;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 7px;
+}
+.total-number {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 9px 0 12px;
+  color: #e7eee9;
+  flex-wrap: wrap;
+  font-size: 15px;
+}
+.total-number strong {
+  font-size: 32px;
+  line-height: 1.25;
+  color: white;
+  font-weight: 650;
+  letter-spacing: -0.6px;
+}
+.personal-total .amount-line {
+  border-top: 1px dashed #ffffff40;
+  padding-top: 10px;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 14px;
+}
+.personal-total .amount-line b {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: #ffe5be;
+}
+.bill-heading {
+  margin-top: 12px;
+}
+.bill-heading h2 {
+  font-size: 16px;
+}
+.bill-item {
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.bill-item p {
+  font-size: 13px;
+  margin-top: 3px;
+}
+.bill-extra {
+  margin-top: 8px;
+}
+.bill-extra .amount-line {
+  padding: 4px 0;
+  font-size: 14px;
+}
+.bill-extra b {
+  font-weight: 500;
+}
+.bill-extra .amount-line:nth-child(2) b {
+  color: var(--green);
+}
+.member-history {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.member-history summary {
+  font-size: 14px;
+  padding: 5px 0 13px;
+  color: #145e49;
+}
+.member-history summary span {
+  font-size: 13px;
+  display: block;
+  margin-left: 18px;
+  font-weight: 500;
+}
+.member-history summary svg {
+  margin-right: 5px;
+  width: 16px;
+}
+.bill-change {
+  padding: 11px 12px;
+  margin-bottom: 9px;
+  background: #f5f7f2;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.bill-change .amount-line + .amount-line,
+.bill-change > strong + .amount-line {
+  margin-top: 4px;
+}
+.bill-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.bill-actions .full {
+  margin: 0;
+  width: auto;
+  flex: auto;
+  min-height: 44px;
+}
+.member .bill-actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  margin: 0;
+  white-space: nowrap;
+}
+.member .bill-actions select {
+  margin: 0;
+  min-width: 85px;
+}
+.member-issue {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+}
+.member-issue summary {
+  padding: 12px 0 0;
+}
+.member-issue .member-pair {
+  display: block;
+}
+.member-issue select {
+  max-width: 100%;
+}
+@media (min-width: 880px) {
+  .has-pair .member-grid {
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 18px;
+  }
+  .has-pair .member-grid section + section {
+    margin-top: 0;
+  }
+  .has-pair .member-meta {
+    display: inline-flex;
+    margin-right: 14px;
+  }
+}
+@media (max-width: 879px) {
+  .member.has-pair {
+    max-width: 640px;
+  }
+  .member-jump {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .member-jump a {
+    flex: 1;
+    justify-content: center;
+    border-radius: 10px;
+    border: 1px solid #d6ddd3;
+    min-height: 42px;
+    background: white;
+    color: #31513f;
+    font-weight: 600;
+  }
+}
+@media (max-width: 560px) {
+  .member {
+    padding: 14px 0 32px;
+  }
+  .member section {
+    padding: 16px;
+  }
+  .member-heading h2 {
+    font-size: 17px;
+  }
+  .member-meta {
+    font-size: 13px;
+    gap: 3px 12px;
+  }
+  .member-intro {
+    margin-bottom: 12px;
+  }
+  .member .personal-bill {
+    padding: 0 16px 15px;
+  }
+  .personal-total {
+    margin: 0 -16px 14px;
+    padding: 16px;
+  }
+  .member .member-bans button {
+    font-size: 13px;
+  }
+  .invite-card.invite-scene {
+    padding: 14px 16px;
+  }
+  .member .invite-scene h2 {
+    font-size: 20px;
+  }
+  .member-vote .text {
+    font-size: 13px;
+  }
+  .member .shop-scene img {
+    height: clamp(135px, 46vw, 210px);
+  }
+  .member-vote .carousel h2 {
+    font-size: 19px;
+  }
+  .member .inside {
+    padding: 17px;
+  }
+  .member .shop-list button {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    padding: 8px;
+    gap: 8px;
+  }
+  .shop-list img {
+    width: 40px;
+    height: 40px;
+  }
+  .member .member-heading > .text {
+    padding: 4px 1px;
+  }
+  .member .member-hint {
+    font-size: 13px;
+  }
+  .member .compare-shops .row {
+    gap: 6px;
+  }
+  .member .compare-shops .row button {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .member-issue select {
+    padding-right: 22px;
+  }
+}
+@media (max-width: 359px) {
+  .member section {
+    padding: 13px;
+  }
+  .member .personal-bill {
+    padding: 0 13px 13px;
+  }
+  .personal-total {
+    margin-left: -13px;
+    margin-right: -13px;
+    padding: 14px;
+  }
+  .member-toggles label {
+    font-size: 13px;
+    padding: 10px 6px;
+    gap: 4px;
+  }
+  .member-toggles svg {
+    display: none;
+  }
+  .member .member-bans button {
+    font-size: 12px;
+  }
+  .member .shop-index {
+    grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
+  }
+  .member .member-heading h2 {
+    font-size: 16px;
+  }
+  .member .personal-total h2 {
+    font-size: 14px;
+  }
+  .member .member-heading > span {
+    font-size: 12px;
+  }
+  .member .bill-actions {
+    gap: 8px;
+  }
+  .member .bill-actions button {
+    padding: 8px;
+  }
+  .shop-list button > span > span {
+    max-width: 85px;
+  }
+  .member-issue select {
+    font-size: 14px;
+  }
+}

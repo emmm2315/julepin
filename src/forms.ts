@@ -19,7 +19,8 @@ function validate(el: Control) {
     : v.valueMissing
       ? "请填写此项"
       : v.rangeUnderflow
-        ? "不能早于或小于 " + el.getAttribute("min")
+        ? (el.type === "datetime-local" ? "不能早于 " : "不能小于 ") +
+          el.getAttribute("min")?.replace("T", " ")
         : v.rangeOverflow
           ? "不能超过 " + el.getAttribute("max")
           : v.stepMismatch
@@ -30,14 +31,26 @@ function validate(el: Control) {
     : null;
   if (!text) {
     existing?.remove();
+    el.removeAttribute("aria-errormessage");
     el.removeAttribute("aria-invalid");
     return;
   }
   const hint = existing || document.createElement("span");
+  if (!existing) hint.id = "field-error-" + ++errorId;
   hint.className = "field-error native-error";
   hint.textContent = text;
   if (!existing) el.after(hint);
+  el.setAttribute("aria-errormessage", hint.id);
   el.setAttribute("aria-invalid", "true");
+}
+let errorId = 0;
+// Programmatic resets don't fire input events. Remove custom validity left
+// behind by the previous value, without showing errors on untouched fields.
+export function refreshFieldErrors() {
+  for (const hint of document.querySelectorAll(".native-error")) {
+    const el = hint.previousElementSibling;
+    if (field(el)) validate(el);
+  }
 }
 for (const name of ["input", "focusout", "invalid"])
   document.addEventListener(
