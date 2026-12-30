@@ -36,6 +36,7 @@ import Money from "./Money.vue";
 import Accounts from "./Accounts.vue";
 const retryDraft = ref(false),
   accounts = ref<InstanceType<typeof Accounts>>();
+const budgetField = ref<InstanceType<typeof Money>>();
 const creating = location.pathname === "/host/new";
 const e = ref<Party>(),
   list = ref<Summary[]>([]),
@@ -483,13 +484,18 @@ function reuse() {
               </datalist></label
             >
           </div>
-          <label>人均预算上限（元）<Money v-model="form.Budget" /></label>
+          <label
+            >人均预算上限（元）<Money ref="budgetField" v-model="form.Budget"
+          /></label>
           <div class="row">
             <button
               v-for="n in [60, 80, 100, 120, 150]"
               type="button"
               :class="{ sel: form.Budget === n * 100 }"
-              @click="form.Budget = n * 100"
+              @click="
+                form.Budget = n * 100;
+                budgetField?.reset();
+              "
             >
               ¥{{ n }}
             </button>
@@ -521,6 +527,7 @@ function reuse() {
               type="button"
               v-for="b in bans"
               :class="{ sel: profile.Avoid.includes(b) }"
+              :aria-pressed="profile.Avoid.includes(b)"
               @click="
                 profile.Avoid = profile.Avoid.includes(b)
                   ? profile.Avoid.filter((v) => v !== b)
@@ -536,6 +543,7 @@ function reuse() {
               type="button"
               v-for="h in heat"
               :class="{ on: profile.Heat === h }"
+              :aria-pressed="profile.Heat === h"
               @click="profile.Heat = h"
             >
               {{ h }}

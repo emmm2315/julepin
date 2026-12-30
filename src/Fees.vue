@@ -23,9 +23,14 @@ const props = defineProps<{
 }>();
 const emit = defineEmits(["back", "save", "publish", "sync"]);
 const people = props.e.Members;
+const reason = defineModel<string>("reason", { required: true });
+type MoneyField = InstanceType<typeof Money>;
+const minimumField = ref<MoneyField>(),
+  discountField = ref<MoneyField>(),
+  seatField = ref<MoneyField>(),
+  seatPicker = ref<MoneyField>();
 const popup = ref(""),
   price = ref(0),
-  reason = ref(""),
   mode = ref(0),
   custom = ref(""),
   error = ref("");
@@ -68,6 +73,11 @@ const best = computed(
 function pick(x: typeof best.value) {
   Object.assign(props.d, { Discount: x.save, Minimum: x.min, Coupon: x.name });
   popup.value = "";
+  nextTick(() => {
+    minimumField.value?.reset();
+    discountField.value?.reset();
+    countInvalid();
+  });
 }
 const stale = ref(false);
 let timer: number,
@@ -151,10 +161,15 @@ function draw(host = false) {
 }
 function adjust(n: number) {
   price.value = Math.min(10000000, Math.max(0, n));
+  nextTick(() => seatPicker.value?.reset());
 }
 function applySeat(n: number) {
   props.d.SeatFee = n;
   popup.value = "";
+  nextTick(() => {
+    seatField.value?.reset();
+    countInvalid();
+  });
 }
 const options = ref<HTMLDetailsElement>();
 const invalidCount = ref(0);
@@ -280,16 +295,22 @@ function confirm() {
         <div class="cols">
           <label
             >满减门槛（元）<Money
+              ref="minimumField"
               zero
               v-model="d.Minimum"
               @update:modelValue="d.Coupon = ''" /></label
           ><label
             >优惠（元）<Money
+              ref="discountField"
               zero
               v-model="d.Discount"
               @update:modelValue="d.Coupon = ''" /></label
           ><label>附加费（元，均摊）<Money zero v-model="d.Fee" /></label
-          ><label>每人餐位费（元）<Money zero v-model="d.SeatFee" /></label
+          ><label
+            >每人餐位费（元）<Money
+              ref="seatField"
+              zero
+              v-model="d.SeatFee" /></label
           ><label
             >商家抹零<select v-model="d.RoundTo">
               <option :value="0">不抹零</option>
@@ -414,6 +435,7 @@ function confirm() {
           <button type="button" @click="adjust(price - 50)">−</button
           ><Money
             zero
+            ref="seatPicker"
             v-model="price"
             :key="'seat'"
             aria-label="每人餐位费（元）"

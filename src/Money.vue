@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, useId } from "vue";
+import { parseMoney } from "./shared";
 defineOptions({ inheritAttrs: false });
 const cents = defineModel<number>({ required: true });
 const props = defineProps<{ zero?: boolean }>();
@@ -9,28 +10,22 @@ const input = ref<HTMLInputElement>();
 const display = () =>
   cents.value === 0 && !props.zero ? "" : String(cents.value / 100);
 const raw = ref(display());
+function reset() {
+  raw.value = display();
+  issue.value = "";
+  input.value?.setCustomValidity("");
+}
+defineExpose({ reset });
 watch(cents, () => {
-  if (
-    (Number(raw.value) * 100 !== cents.value &&
-      Math.round(Number(raw.value) * 100) !== cents.value) ||
-    issue.value
-  ) {
-    raw.value = display();
-    issue.value = "";
-    input.value?.setCustomValidity("");
-  }
+  if (parseMoney(raw.value, props.zero).cents !== cents.value || issue.value)
+    reset();
 });
 function update(el: HTMLInputElement) {
   raw.value = el.value;
-  issue.value = !/^\d+(\.\d{1,2})?$/.test(raw.value)
-    ? "请输入金额，最多两位小数"
-    : Number(raw.value) > 100000
-      ? "金额不能超过 10 万元"
-      : !props.zero && Number(raw.value) === 0
-        ? "金额必须大于零"
-        : "";
+  const value = parseMoney(raw.value, props.zero);
+  issue.value = value.error;
   el.setCustomValidity(issue.value);
-  if (!issue.value) cents.value = Math.round(Number(raw.value) * 100);
+  if (!issue.value) cents.value = value.cents;
 }
 </script>
 <template>

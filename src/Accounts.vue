@@ -15,6 +15,7 @@ import Allocation from "./Allocation.vue";
 import Fees from "./Fees.vue";
 import Settlement from "./Settlement.vue";
 import Money from "./Money.vue";
+import Modal from "./Modal.vue";
 const props = defineProps<{ e: Party; busy: boolean; error: string }>();
 const emit = defineEmits<{
   sync: [];
@@ -93,18 +94,48 @@ const table = ref(""),
 const booking = ref(""),
   editing = ref(false),
   undo = ref<{ index: number; line: Line }>();
-const cacheKey = "jlp:" + party.ID + ":" + party.Stage;
-const cache = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+const settling = party.Stage === "结算";
+const revisionKey = "jlp:" + party.ID + ":改账";
+const cacheKey = settling ? revisionKey : "jlp:" + party.ID + ":" + party.Stage;
+const reason = ref("");
+const discardPrompt = ref(false);
+const storageError = ref(false);
+const originalVersion = ref(party.Bills?.length || 0);
+function readCache() {
+  try {
+    if (party.Stage === "归档") sessionStorage.removeItem(revisionKey);
+    const data = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+    if (!Array.isArray(data?.d?.Lines)) return null;
+    if (settling && !Array.isArray(data.base?.Lines)) return null;
+    return data;
+  } catch {
+    storageError.value = true;
+    return null;
+  }
+}
+const cache = readCache();
 const restored = ref(false);
 const base = ref<Draft>(clone(party.Draft));
 const split = party.Stage === "分账";
 const resetKey = ref(0);
 const sameDraft = (a: Draft, b: Draft) =>
   JSON.stringify(a) === JSON.stringify(b);
+const pendingRevision = computed(
+  () => settling && (!!reason.value || !sameDraft(d.value, base.value)),
+);
 const conflict = ref(false);
 function reconcile() {
-  if (!split) return;
+  if (!split && !editing.value) return;
   const remote = props.e.Draft;
+  if (editing.value && props.e.Bills?.length !== originalVersion.value) {
+    discardPrompt.value = false;
+    if (pendingRevision.value) {
+      conflict.value = true;
+      return;
+    }
+    resolveDraft(clone(remote));
+    return;
+  }
   if (sameDraft(remote, base.value)) return;
   if (sameDraft(remote, d.value)) {
     base.value = clone(remote);
@@ -116,13 +147,18 @@ function reconcile() {
   }
   conflict.value = true;
 }
-function resolveDraft(next: Draft) {
+function resolveDraft(next: Draft, discard = false) {
+  if (discard && settling) {
+    discardRevision();
+    return;
+  }
   base.value = clone(props.e.Draft);
+  originalVersion.value = props.e.Bills?.length || 0;
   d.value = next;
   conflict.value = false;
   fees.value = false;
   resetKey.value++;
-  restored.value = !sameDraft(next, base.value);
+  restored.value = !settling && !sameDraft(next, base.value);
 }
 watch(() => props.e.Revision, reconcile);
 defineExpose({
@@ -198,23 +234,43 @@ if (
   sample.value = cache.sample;
   restored.value = true;
 }
-if (["点菜", "核票", "分账"].includes(party.Stage))
+if (settling && cache) {
+  base.value = cache.base;
+  d.value = cache.d;
+  reason.value = cache.reason || "";
+  originalVersion.value = cache.version;
+}
+if (["点菜", "核票", "分账", "结算"].includes(party.Stage))
   watch(
-    [d, table, guests, arrival, booking, sample, base],
+    [d, table, guests, arrival, booking, sample, base, reason, originalVersion],
     () => {
-      sessionStorage.setItem(
-        cacheKey,
-        JSON.stringify({
-          rev: props.e.Revision,
-          base: split ? base.value : undefined,
-          d: d.value,
-          table: table.value,
-          guests: guests.value,
-          arrival: arrival.value,
-          booking: booking.value,
-          sample: sample.value,
-        }),
-      );
+      try {
+        if (settling && !pendingRevision.value) {
+          sessionStorage.removeItem(cacheKey);
+        } else {
+          const saved = settling
+            ? {
+                base: base.value,
+                d: d.value,
+                version: originalVersion.value,
+                reason: reason.value,
+              }
+            : {
+                rev: props.e.Revision,
+                base: split ? base.value : undefined,
+                d: d.value,
+                table: table.value,
+                guests: guests.value,
+                arrival: arrival.value,
+                booking: booking.value,
+                sample: sample.value,
+              };
+          sessionStorage.setItem(cacheKey, JSON.stringify(saved));
+        }
+        storageError.value = false;
+      } catch {
+        storageError.value = true;
+      }
     },
     { deep: true },
   );
@@ -299,24 +355,83 @@ function save(acceptChanges = false) {
     emit("send", "receipt", { Draft: d.value, AcceptChanges: acceptChanges });
   }
 }
-watch(
-  () => props.e.Bills?.length,
-  () => {
+function beginRevision() {
+  if (!pendingRevision.value) {
+    base.value = clone(props.e.Draft);
     d.value = clone(props.e.Draft);
-    fees.value = false;
-    editing.value = false;
-  },
-);
-function cancel() {
-  d.value = clone(props.e.Draft);
+    originalVersion.value = props.e.Bills?.length || 0;
+  }
+  editing.value = true;
+  reconcile();
+  window.scrollTo(0, 0);
+}
+function pauseRevision() {
   fees.value = false;
   editing.value = false;
+  conflict.value = false;
+  window.scrollTo(0, 0);
+}
+function discardRevision() {
+  pauseRevision();
+  discardPrompt.value = false;
+  reason.value = "";
+  base.value = clone(props.e.Draft);
+  d.value = clone(props.e.Draft);
 }
 function submit(action: string, text = "") {
-  if (!conflict.value) emit("send", action, { Draft: d.value, Text: text });
+  if (!conflict.value)
+    emit(
+      "send",
+      action,
+      { Draft: d.value, Text: text },
+      settling && action === "publish" ? discardRevision : undefined,
+    );
 }
 </script>
 <template>
+  <p v-if="storageError" role="alert" class="field-error">
+    此标签页暂时无法保存草稿，请保留页面并检查浏览器存储权限。
+  </p>
+  <div
+    v-if="settling && (editing || pendingRevision)"
+    class="draft-banner row revision-banner"
+    role="status"
+  >
+    <strong>{{ editing ? "正在改账" : "有一份未发布的改账草稿" }}</strong>
+    <span
+      >基于第 {{ originalVersion }} 版 ·
+      {{
+        storageError
+          ? "尚未暂存"
+          : pendingRevision
+            ? "本页已暂存"
+            : "发布前不影响收款"
+      }}</span
+    >
+    <button class="end" v-if="editing" :disabled="busy" @click="pauseRevision">
+      返回收款
+    </button>
+    <template v-else
+      ><button class="end" :disabled="busy" @click="discardPrompt = true">
+        放弃草稿</button
+      ><button class="primary" :disabled="busy" @click="beginRevision">
+        继续改账
+      </button></template
+    >
+  </div>
+  <Modal
+    v-if="discardPrompt"
+    title="放弃未发布的改账？"
+    @close="discardPrompt = false"
+  >
+    <p>
+      本页的分配修改、费用和改账原因将被清除，已发布的账单和实收流水保持不变。
+    </p>
+    <div class="foot">
+      <button @click="discardPrompt = false">保留草稿</button
+      ><button class="primary" @click="discardRevision">确认放弃</button>
+    </div>
+  </Modal>
   <p v-if="restored" class="draft-banner" role="status">
     已恢复此标签页的未提交草稿
     <button type="button" class="text" @click="restored = false">知道了</button>
@@ -535,6 +650,8 @@ function submit(action: string, text = "") {
   <template v-else-if="e.Stage === '分账' || editing">
     <DraftConflict
       v-if="conflict"
+      :key="e.Bills?.length || 0"
+      :reason="reason"
       :base="base"
       :local="d"
       :party="e"
@@ -547,7 +664,7 @@ function submit(action: string, text = "") {
           :d="d"
           :editing="editing"
           :busy="busy"
-          @cancel="cancel"
+          @cancel="pendingRevision ? (discardPrompt = true) : discardRevision()"
           @save="submit('draft')"
           @back="submit('recheck')"
           @next="fees = true"
@@ -555,6 +672,7 @@ function submit(action: string, text = "") {
       </div>
       <Fees
         v-if="fees"
+        v-model:reason="reason"
         :e="e"
         :d="d"
         :editing="editing"
@@ -569,10 +687,11 @@ function submit(action: string, text = "") {
   <Settlement
     v-else
     :e="e"
+    :pending-revision="pendingRevision"
     :busy="busy"
     :error="error"
     @sync="emit('sync')"
     @send="(op, data, done) => emit('send', op, data, done)"
-    @edit="editing = true"
+    @edit="beginRevision"
   />
 </template>

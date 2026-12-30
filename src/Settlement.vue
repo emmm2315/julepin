@@ -15,7 +15,12 @@ import Money from "./Money.vue";
 import Face from "./Face.vue";
 import Modal from "./Modal.vue";
 import BillWall from "./BillWall.vue";
-const props = defineProps<{ e: Party; busy: boolean; error: string }>();
+const props = defineProps<{
+  e: Party;
+  busy: boolean;
+  error: string;
+  pendingRevision: boolean;
+}>();
 const emit = defineEmits<{
   send: [op: string, data?: object, onSuccess?: () => void];
   edit: [];
@@ -552,10 +557,17 @@ watch(
       ><div class="callout">
         {{ all.length }} 位成员已结清 · {{ money(total) }}
       </div>
-      <p>归档后不能再改账，成员仍可提交评价。</p>
+      <p v-if="pendingRevision" class="field-error" role="alert">
+        本页有未发布的改账草稿。请先继续改账或放弃草稿，再归档。
+      </p>
+      <p v-else>归档后不能再改账，成员仍可提交评价。</p>
       <div class="foot">
         <button @click="open = ''">取消</button
-        ><button class="primary" :disabled="busy" @click="send('archive')">
+        ><button
+          class="primary"
+          :disabled="busy || pendingRevision"
+          @click="send('archive')"
+        >
           确认归档
         </button>
       </div></template
