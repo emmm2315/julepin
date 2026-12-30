@@ -47,14 +47,15 @@ function HistoryDetail({ bills, me }: { bills: Bill[]; me: number }) {
   // A published revision cannot change the original receipt order.
   const changes = current.Lines.flatMap((l, i) => {
     const diff = current.Shares[i][me] - last.Shares[i][me];
-    return diff
-      ? [
-          {
-            label: "第 " + (i + 1) + " 行 · " + (l.Name || last.Lines[i].Name),
-            diff,
-          },
-        ]
-      : [];
+    const before = last.Lines[i];
+    const label = "第 " + (i + 1) + " 行 · " + (l.Name || before.Name);
+    if (diff) return [{ label, diff }];
+    if (!current.Shares[i][me]) return [];
+    const from = before.Units ? before.Weights[me] + " 份" : "均分";
+    const to = l.Units ? l.Weights[me] + " 份" : "均分";
+    return from === to
+      ? []
+      : [{ label: label + " · " + from + " → " + to, diff: 0 }];
   });
   const service = current.Service[me] - last.Service[me],
     discount = last.Rebate[me] - current.Rebate[me];
@@ -66,7 +67,9 @@ function HistoryDetail({ bills, me }: { bills: Bill[]; me: number }) {
         <History />
         上版 {money(last.Due[me])} ·{" "}
         {delta === 0
-          ? "应付不变"
+          ? changes.length
+            ? "应付不变，明细有调整"
+            : "应付不变"
           : (delta > 0 ? "增加 " : "减少 ") + money(Math.abs(delta))}
         <span>查看历次明细</span>
       </summary>
@@ -76,7 +79,7 @@ function HistoryDetail({ bills, me }: { bills: Bill[]; me: number }) {
           {changes.map(({ label, diff }) => (
             <div className="amount-line" key={label}>
               <span>{label}</span>
-              <b>{signed(diff)}</b>
+              <b>{diff ? signed(diff) : "金额不变"}</b>
             </div>
           ))}
         </div>

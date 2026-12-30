@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,30 @@ func TestMemberProjectionIsPrivateAndDoesNotMutate(t *testing.T) {
 	after, _ := json.Marshal(e)
 	if string(after) != string(before) {
 		t.Fatal("成员视图改写了发起人数据")
+	}
+}
+
+func TestSameTotalRequiresReviewOfChangedItems(t *testing.T) {
+	e := memberEvent(t)
+	for i := range e.Members {
+		e.Members[i].Confirmed = true
+	}
+	e.Members[1].Reported = 3200
+	e.Members[0].Paid = 1500
+	d := e.Draft
+	d.Lines = slices.Clone(d.Lines)
+	d.Lines[1].Weights, d.Lines[2].Weights = d.Lines[2].Weights, d.Lines[1].Weights
+	if err := e.apply("publish", Input{Event: Event{Draft: d}, Text: "同价商品分摊调整"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(e.Bills[1].Due, e.Bills[2].Due) {
+		t.Fatal("用例需要各人总额一致")
+	}
+	if e.Members[0].Confirmed || e.Members[1].Confirmed || !e.Members[2].Confirmed {
+		t.Fatal("只需复核明细有变化的成员")
+	}
+	if e.Members[1].Reported != 3200 || e.Members[0].Paid != 1500 {
+		t.Fatal("不应删改已有收款与转账记录")
 	}
 }
 

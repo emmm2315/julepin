@@ -288,11 +288,16 @@ func (e *Event) apply(action string, x Input, me int) error {
 			if s == "结算" && !valid(x.Text, 200) {
 				return errors.New("请填写改账原因")
 			}
-			for i := range e.Members {
-				p := &e.Members[i]
-				if len(e.Bills) > 0 && e.Bills[len(e.Bills)-1].Due[i] != b.Due[i] {
-					p.Confirmed = false
-					p.Reported = 0
+			if len(e.Bills) > 0 {
+				previous := e.Bills[len(e.Bills)-1]
+				for i := range e.Members {
+					p := &e.Members[i]
+					if !b.samePersonalBill(previous, i) {
+						p.Confirmed = false
+					}
+					if previous.Due[i] != b.Due[i] {
+						p.Reported = 0
+					}
 				}
 			}
 			e.Bills = append(e.Bills, b)

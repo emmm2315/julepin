@@ -556,3 +556,22 @@ test("首页分开统计实际聚会和练习，优先本人待投票，搜索�
   assert.equal(await rows.count(), 1);
   assert.equal(await rows.first().evaluate((a) => a.href), url(id));
 });
+
+test("个人合计不变但费用明细变动，成员需重新确认", async (t) => {
+  const { h, m, id, Draft, send } = await settlement(t);
+  await submit(m, "确认账单", "confirm");
+  await send(h, "publish", {
+    Draft: { ...Draft, SeatFee: 300, Discount: 200, Equal: true },
+    Text: "餐位费与优惠同时调整",
+  });
+  await m.reload();
+  await m.getByText(/应付不变，明细有调整/).waitFor();
+  assert(await byButton(m, "确认账单").isEnabled());
+  await m.getByText("查看历次明细").click();
+  const first = m.locator(".bill-change").first();
+  assert.match(await first.innerText(), /\+¥1.00/);
+  assert.match(await first.innerText(), /−¥1.00/);
+  const e = await read(h, id);
+  assert.deepEqual(e.Bills[0].Due, e.Bills[1].Due);
+  assert.equal(e.Members[1].Confirmed, false);
+});

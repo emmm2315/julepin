@@ -44,8 +44,11 @@ const percent = (i: number) => (100 * gross.value[i]) / props.bill.Total;
         </div>
         <p v-if="prior" class="change">
           上版 {{ money(prior.Due[i]) }} ·
-          {{ bill.Due[i] >= prior.Due[i] ? "增加" : "减少" }}
-          {{ money(Math.abs(bill.Due[i] - prior.Due[i])) }}
+          <template v-if="bill.Due[i] === prior.Due[i]">应付不变</template>
+          <template v-else
+            >{{ bill.Due[i] > prior.Due[i] ? "增加" : "减少" }}
+            {{ money(Math.abs(bill.Due[i] - prior.Due[i])) }}</template
+          >
         </p>
         <p>
           餐品小计 <b>{{ money(gross[i]) }}</b>

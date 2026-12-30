@@ -75,6 +75,24 @@ const maxLineCents = 10000000
 
 var dishKinds = []string{"", "主食", "菜品", "酒水", "饮料", "其他"}
 
+// A member approves the itemized receipt. A changed allocation can leave the
+// same amount due, so payment reports and approvals must be handled separately.
+func (b Bill) samePersonalBill(prev Bill, seat int) bool {
+	if b.Due[seat] != prev.Due[seat] || b.Rebate[seat] != prev.Rebate[seat] || b.Service[seat] != prev.Service[seat] {
+		return false
+	}
+	// sameTicket guarantees stable lines and order across published versions.
+	for i, l := range b.Lines {
+		if b.Shares[i][seat] != prev.Shares[i][seat] {
+			return false
+		}
+		if b.Shares[i][seat] > 0 && (l.Units != prev.Lines[i].Units || l.Weights[seat] != prev.Lines[i].Weights[seat]) {
+			return false
+		}
+	}
+	return true
+}
+
 // Retain the indices needed for disputes, but return only the member's own
 // amounts and dishes. A projection must never modify the shared event.
 func (b Bill) forMember(me int) Bill {
