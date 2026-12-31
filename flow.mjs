@@ -38,7 +38,13 @@ try {
   assert.equal(await h.getByLabel("人均预算上限").inputValue(), "120.009");
   await fill(h, "人均预算上限", "120");
   await shot(h, "create");
+  const creating = h.waitForRequest(
+    (r) => r.url() === base + "/api/v1/events" && r.method() === "POST",
+  );
   await click(h, "创建聚会并邀请");
+  const initial = (await creating).postDataJSON();
+  assert.match(initial.RequestID, /^[0-9a-f]{32}$/);
+  fs.writeFileSync("test-results/creation.json", JSON.stringify(initial));
   const code = await h.locator(".code").innerText();
   await m.goto(base + "/join?code=" + code);
   await fill(m, "我的昵称", "阿杰");

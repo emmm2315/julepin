@@ -37,6 +37,9 @@ test("A01 自动同步新预算，独立的集合说明保留，同项冲突必�
   await save(h, "保存资料", "info");
   await second.getByText(/已同步另一窗口的人均预算/).waitFor();
   assert.equal(await second.getByLabel("人均预算（元）").inputValue(), "150");
+  await second
+    .locator("aside form")
+    .screenshot({ path: "test-results/repairs/a01-sync.png" });
   const updated = await save(second, "保存资料", "info");
   assert.equal(updated.Budget, 15000);
   assert.equal(updated.Note, "南门集合");
@@ -48,7 +51,9 @@ test("A01 自动同步新预算，独立的集合说明保留，同项冲突必�
   await second.getByText(/同一项有两份修改/).waitFor();
   assert(await button(second, "保存资料").isDisabled());
   assert.equal((await read(h, id)).Budget, 17500);
-  await shot(second, "a01-info-conflict");
+  await second
+    .locator(".info-conflict")
+    .screenshot({ path: "test-results/repairs/a01-info-conflict.png" });
   await click(second, "保留本页值");
   const result = await save(second, "保存资料", "info");
   assert.equal(result.Budget, 16000);
@@ -115,8 +120,21 @@ for (const kind of ["一次填入", "逐键输入"])
     assert.equal(await p.locator("dialog[open]").count(), 0);
     assert.equal((await read(p, id)).Bills, null);
     await shot(p, kind === "一次填入" ? "a02-paste" : "a02-typing");
+    if (kind === "一次填入")
+      await p
+        .locator(".fees-page .field-error.row")
+        .first()
+        .screenshot({ path: "test-results/repairs/a02-restore.png" });
     await discount.fill("20.99");
     await click(p, "确认并生成结算账单");
+    await p
+      .locator("dialog[open]")
+      .screenshot({
+        path:
+          "test-results/repairs/a02-final-" +
+          (kind === "一次填入" ? "paste" : "typing") +
+          ".png",
+      });
     const value = await save(p, "发布账单", "publish");
     assert.equal(value.Bills[0].Discount, 2099);
     assert.equal(
@@ -191,7 +209,9 @@ test("A03 已收齐后同额换菜，个人可复核且归档受服务端保护"
   await m.reload();
   await m.getByText(/第 2 版明细待复核/).waitFor();
   await m.getByText("查看历次明细").click();
-  await shot(m, "a03-member");
+  await m
+    .locator(".personal-bill")
+    .screenshot({ path: "test-results/repairs/a03-member.png" });
   await shot(h, "a03-host");
   const stale = await m.request.post(endpoint + "/" + id + "/confirm", {
     data: { Version: 1 },
@@ -319,6 +339,11 @@ test("A05 首次直达创建页，写入后掉线，刷新再试只返回原场�
   await p.waitForURL(base + "/host/" + recorded.ID);
   assert.equal(await p.locator(".code").innerText(), recorded.Code);
   assert.equal((await events(p)).length, 1);
+  await p.goto(base + "/host");
+  await p.locator(".event-entry").first().waitFor();
+  await p
+    .locator(".event-list")
+    .screenshot({ path: "test-results/repairs/a05-one.png" });
   await fillParty(p);
   const another = p.waitForRequest(
     (r) => r.url() === endpoint && r.method() === "POST",
@@ -422,4 +447,33 @@ test("A05 五人示例回执中断也能恢复同一场练习", async (t) => {
   await click(h, "核对并重试");
   await h.waitForURL(base + "/host/" + id);
   assert.equal((await events(h)).length, 1);
+});
+
+test("A02 改账暂存时仅有一个错误金额，回到收款并刷新后仍能找回", async (t) => {
+  const p = await page(t);
+  await sampleFees(p);
+  await click(p, "确认并生成结算账单");
+  const e = await save(p, "发布账单", "publish");
+  await click(p, "修改分摊");
+  await click(p, "下一步：分摊优惠");
+  await p.locator(".options summary").click();
+  await p.getByLabel("每人餐位费").fill("1.500");
+  await click(p, "返回收款");
+  await p.reload();
+  await click(p, "继续改账");
+  await click(p, "返回修正费用");
+  assert.equal(await p.getByLabel("每人餐位费").inputValue(), "1.500");
+  await p.getByLabel("改账原因").fill("补记餐位");
+  await click(p, "确认并生成结算账单");
+  assert.equal(await p.locator("dialog[open]").count(), 0);
+  await p.getByLabel("每人餐位费").fill("1.50");
+  await click(p, "确认并生成结算账单");
+  const next = await save(p, "发布账单", "publish");
+  assert.equal(next.Bills.length, 2);
+  assert.deepEqual(next.Bills[0], e.Bills[0]);
+  assert.equal(next.Bills[1].SeatFee, 150);
+  assert.equal(
+    next.Bills[1].Due.reduce((a, b) => a + b, 0),
+    34550,
+  );
 });
