@@ -15,7 +15,7 @@ function reset() {
   issue.value = "";
   input.value?.setCustomValidity("");
 }
-defineExpose({ reset });
+defineExpose({ reset, issue });
 watch(cents, () => {
   if (parseMoney(raw.value, props.zero).cents !== cents.value || issue.value)
     reset();

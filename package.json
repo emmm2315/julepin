@@ -7,7 +7,7 @@
     "test": "go test -tags nomsgpack ./...",
     "build": "vue-tsc --noEmit && vite build",
     "dev": "vite",
-    "test:ui": "node --test review.mjs members.mjs && node walkthrough.mjs && node revision.mjs && node flow.mjs"
+    "test:ui": "node --test review.mjs members.mjs acceptance.mjs && node walkthrough.mjs && node revision.mjs && node flow.mjs"
   },
   "keywords": [],
   "author": "",

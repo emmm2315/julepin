@@ -11,6 +11,7 @@ var errFormConflict = errors.New("另一窗口更新了这份表单，请核对�
 
 type Input struct {
 	AcceptChanges bool
+	InfoBase      *PartyInfo
 	Previous      *int
 	FormVersion   *int
 	Target        string
@@ -129,19 +130,10 @@ func (e *Event) apply(action string, x Input, me int) error {
 		}
 		switch action {
 		case "info":
-			if s != "邀请" || !limit(x.Note, 300) || !valid(x.Title, 16) || !valid(x.Zone, 40) || !date(x.Start) || x.Budget <= 0 || x.Budget > 10000000 {
+			if s != "邀请" {
 				return bad
 			}
-			for _, member := range e.Members {
-				if !member.Person.check(x.Start) {
-					return errors.New("开餐时间晚于成员离场时间，请先调整偏好")
-				}
-			}
-			e.Title = strings.TrimSpace(x.Title)
-			e.Start = x.Start
-			e.Zone = x.Zone
-			e.Budget = x.Budget
-			e.Note = x.Note
+			return e.updateInfo(x)
 		case "recheck":
 			if s != "分账" {
 				return bad

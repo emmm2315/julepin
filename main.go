@@ -209,7 +209,10 @@ func router(db *gorm.DB) *gin.Engine {
 						result = view(e, row.ID, me)
 						return nil
 					}
-					if (me == 0 && x.Revision != e.Revision) || (me > 0 && len(e.Bills) != x.Version) {
+					// Only the invitation editor can merge stale fields against its
+					// own snapshot. The row lock also covers validation and save.
+					mergeInfo := op == "info" && x.InfoBase != nil && x.Round == e.Round && x.Revision < e.Revision
+					if (me == 0 && x.Revision != e.Revision && !mergeInfo) || (me > 0 && len(e.Bills) != x.Version) {
 						status = 409
 						return errors.New("数据已变化，请刷新核对后重试")
 					}

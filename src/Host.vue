@@ -28,6 +28,7 @@ import {
 } from "./shared";
 import Modal from "./Modal.vue";
 import Money from "./Money.vue";
+import InfoEditor from "./InfoEditor.vue";
 import Accounts from "./Accounts.vue";
 import Dashboard from "./Dashboard.vue";
 const retryDraft = ref(false),
@@ -40,11 +41,6 @@ const e = ref<Party>(),
   notice = ref(""),
   busy = ref(false);
 const editing = ref(false);
-function editInfo() {
-  const { Title, Zone, Budget, Start, Note } = e.value!;
-  form.value = { Title, Zone, Budget, Start, Note };
-  editing.value = true;
-}
 const profile = ref(blank()),
   remember = ref(false),
   early = ref(false);
@@ -122,15 +118,9 @@ const duplicateShop = (i: number) =>
       s.Name.trim().toLowerCase() === shops.value[i].Name.trim().toLowerCase(),
   ) !== i && !!shops.value[i].Name.trim();
 const timeConflict = computed(() =>
-  creating
-    ? early.value &&
-      profile.value.Leave &&
-      profile.value.Leave < form.value.Start
-      ? "离场时间不能早于聚会开始时间"
-      : ""
-    : e.value?.Members.filter((m) => m.Leave && m.Leave < form.value.Start)
-        .map((m) => m.Name + " 将在开餐前离场")
-        .join("、"),
+  early.value && profile.value.Leave && profile.value.Leave < form.value.Start
+    ? "离场时间不能早于聚会开始时间"
+    : "",
 );
 const restored = ref(false);
 const steps = ["发起聚会", "投票选店", "点菜核对", "分摊费用", "结算回顾"];
@@ -160,6 +150,7 @@ watch(
     ) {
       shops.value = clone(e.value.Shops);
     }
+    editing.value = false;
     sampleRows.value = [];
     voteDialog.value = "";
   },
@@ -276,6 +267,11 @@ async function send(op: string, data: object = {}, onSuccess?: () => void) {
         window.scrollTo(0, 0);
     }
   } catch (err) {
+    if (op === "info" && err instanceof RequestError && err.status === 409) {
+      busy.value = false;
+      await load();
+      return;
+    }
     retryDraft.value =
       op === "draft" && err instanceof RequestError && err.status === 0;
     error.value =
@@ -665,38 +661,23 @@ function reuse() {
           <section v-if="e.Stage === '邀请'">
             <div class="row">
               <h2>邀请朋友</h2>
-              <button class="end" @click="editInfo">编辑资料</button>
+              <button
+                v-if="!editing"
+                class="end"
+                :disabled="busy"
+                @click="editing = true"
+              >
+                编辑资料
+              </button>
             </div>
-            <form v-if="editing" @submit.prevent="send('info', form)">
-              <label
-                >聚会名称<input
-                  required
-                  maxlength="16"
-                  v-model.trim="form.Title"
-              /></label>
-              <label
-                >开餐时间<input
-                  type="datetime-local"
-                  required
-                  v-model="form.Start"
-              /></label>
-              <label
-                >商圈<input required maxlength="40" v-model.trim="form.Zone"
-              /></label>
-              <label>人均预算（元）<Money v-model="form.Budget" /></label>
-              <label
-                >聚会说明<textarea v-model="form.Note" maxlength="300" />
-              </label>
-              <div class="actions">
-                <button type="button" @click="editing = false">取消</button
-                ><button class="primary" :disabled="busy || !!timeConflict">
-                  保存资料
-                </button>
-                <p v-if="timeConflict" class="field-error">
-                  {{ timeConflict }}
-                </p>
-              </div>
-            </form>
+            <InfoEditor
+              v-if="editing"
+              :key="e.Round"
+              :party="e"
+              :busy="busy"
+              @save="send('info', $event)"
+              @cancel="editing = false"
+            />
             <p>邀请码</p>
             <h1 class="code">{{ e.Code }}</h1>
             <button class="primary full" @click="copy">
