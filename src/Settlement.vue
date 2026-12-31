@@ -49,6 +49,9 @@ const due = computed(() => sum(pending.value.map(diff))),
 const done = computed(
   () => all.value.filter((m, j) => !m.Issue && !diff(j)).length,
 );
+const reviewNames = computed(() =>
+  all.value.filter((m) => m.NeedsReview).map((m) => m.Name),
+);
 const recipients = computed(() =>
   pending.value.filter(
     (j) => j !== 0 && !all.value[j].Issue && !all.value[j].Reported,
@@ -62,7 +65,9 @@ const status = (j: number) => {
   return m.Issue
     ? "有异议"
     : !diff(j)
-      ? "已结清"
+      ? m.NeedsReview
+        ? "待复核"
+        : "已结清"
       : diff(j) < 0
         ? "待退"
         : m.Reported
@@ -165,11 +170,22 @@ watch(
     <button
       v-if="e.Stage === '结算'"
       class="primary"
+      :disabled="busy || (done === all.length && reviewNames.length > 0)"
+      :aria-describedby="reviewNames.length ? 'pending-reviews' : undefined"
       @click="show(done === all.length ? 'archive' : 'batch')"
     >
       <CheckCircle2 />{{ done === all.length ? "结清并归档" : "核对收款" }}
     </button>
   </div>
+  <p
+    v-if="reviewNames.length"
+    class="draft-banner"
+    id="pending-reviews"
+    role="status"
+  >
+    <b>新版待复核 · {{ reviewNames.join("、") }}</b>
+    请以上成员在个人凭证中确认新版明细。已收款项保留，复核完成后才能归档。
+  </p>
   <section class="metrics">
     <div>
       <p>实付总额</p>
@@ -233,12 +249,12 @@ watch(
         </button>
         <button
           class="badge"
-          :class="{ clear: !diff(j) && !m.Issue }"
+          :class="{ clear: !diff(j) && !m.Issue && !m.NeedsReview }"
           @click="show(m.Issue ? 'issue' : diff(j) ? 'pay' : 'proof', j)"
         >
-          <Check v-if="!diff(j) && !m.Issue" /><Clock v-else />{{
-            status(j)
-          }}</button
+          <Check v-if="!diff(j) && !m.Issue && !m.NeedsReview" /><Clock
+            v-else
+          />{{ status(j) }}</button
         ><button @click="show('proof', j)">凭证 <ChevronRight /></button>
         <p v-if="m.Stars" class="across">
           {{ "★".repeat(m.Stars) }}　{{ m.Review }}
@@ -560,12 +576,20 @@ watch(
       <p v-if="pendingRevision" class="field-error" role="alert">
         本页有未发布的改账草稿。请先继续改账或放弃草稿，再归档。
       </p>
+      <p v-else-if="reviewNames.length" class="field-error" role="alert">
+        等待 {{ reviewNames.join("、") }} 复核新版明细。
+      </p>
       <p v-else>归档后不能再改账，成员仍可提交评价。</p>
       <div class="foot">
         <button @click="open = ''">取消</button
         ><button
           class="primary"
-          :disabled="busy || pendingRevision"
+          :disabled="
+            busy ||
+            pendingRevision ||
+            !!reviewNames.length ||
+            done !== all.length
+          "
           @click="send('archive')"
         >
           确认归档

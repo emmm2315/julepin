@@ -15,8 +15,9 @@ type Person struct {
 	Drink                   bool
 }
 type Member struct {
-	Edits   map[string]int `json:",omitempty"`
-	Skipped bool
+	Edits       map[string]int `json:",omitempty"`
+	Skipped     bool
+	NeedsReview bool
 	Person
 	Nomination                   *Shop
 	Wish                         *Line
@@ -56,6 +57,7 @@ type Bill struct {
 	Due, Rebate, Service []int
 }
 type Event struct {
+	ReviewTracking                        bool `json:",omitempty"`
 	Candidates                            []Shop
 	Ledger                                []PaymentEntry
 	Example                               bool
@@ -91,6 +93,41 @@ func (b Bill) samePersonalBill(prev Bill, seat int) bool {
 		}
 	}
 	return true
+}
+
+// The host reviews their own changes when publishing. Example seats have no
+// member sessions. All other same-total reallocations need an explicit review.
+func (e *Event) trackReviews(previous, next Bill) {
+	e.ReviewTracking = true
+	for i := range e.Members {
+		p := &e.Members[i]
+		if next.samePersonalBill(previous, i) {
+			continue
+		}
+		p.Confirmed = false
+		if previous.Due[i] != next.Due[i] {
+			p.Reported = 0
+		} else if i != 0 && !e.Example {
+			p.NeedsReview = true
+		}
+	}
+}
+
+// Old records have no NeedsReview field. Recover the pending state without
+// reopening archived bills or invalidating a member's explicit confirmation.
+func (e *Event) upgradeReviews() {
+	n := len(e.Bills)
+	if e.Stage != "结算" || e.Example || n < 2 || e.ReviewTracking {
+		return
+	}
+	e.ReviewTracking = true
+	previous, latest := e.Bills[n-2], e.Bills[n-1]
+	for i := 1; i < len(e.Members); i++ {
+		p := &e.Members[i]
+		if !p.Confirmed && !p.NeedsReview && previous.Due[i] == latest.Due[i] && !latest.samePersonalBill(previous, i) {
+			p.NeedsReview = true
+		}
+	}
 }
 
 // Retain the indices needed for disputes, but return only the member's own

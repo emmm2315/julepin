@@ -103,11 +103,13 @@ function Member() {
       apply(p);
       setOffline("");
       setNotice(
-        op === "withdraw-transfer"
-          ? "已撤回转账标记"
-          : op === "dispute"
-            ? "已提交异议"
-            : "已保存",
+        op === "confirm"
+          ? "已确认第 " + p.Bills?.length + " 版账单"
+          : op === "withdraw-transfer"
+            ? "已撤回转账标记"
+            : op === "dispute"
+              ? "已提交异议"
+              : "已保存",
       );
       clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setNotice(""), 2200);

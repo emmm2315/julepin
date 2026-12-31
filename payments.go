@@ -22,7 +22,7 @@ func (e *Event) recordPayment(index, balance int, action, reason string) {
 	e.Ledger = append(e.Ledger, PaymentEntry{Member: index, Version: len(e.Bills), Previous: p.Paid, Amount: balance - p.Paid, Balance: balance, Action: action, Reason: strings.TrimSpace(reason), At: time.Now().UTC()})
 	p.Paid = balance
 	p.Reported = 0
-	p.Confirmed = balance > 0
+	p.Confirmed = balance > 0 && !p.NeedsReview
 	if balance == 0 {
 		p.Method = ""
 	}

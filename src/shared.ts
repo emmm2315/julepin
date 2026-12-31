@@ -18,6 +18,7 @@ export type Member = Profile & {
   Reply: string;
   Paid: number;
   Confirmed: boolean;
+  NeedsReview: boolean;
   Reported: number;
   Method: string;
   Stars: number;

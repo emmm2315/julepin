@@ -143,3 +143,66 @@ test("A02 多个错误各自恢复，不能在分账页绕过校验保存", asyn
   assert.equal(v.Draft.Discount, 4000);
   assert.equal(v.Draft.Fee, 0);
 });
+
+test("A03 已收齐后同额换菜，个人可复核且归档受服务端保护", async (t) => {
+  const { m, h, id, url, order, send } = await party(t);
+  await order();
+  const placed = await send(h, "order", {
+    Order: [
+      { ...dish(2000), Name: "牛肉" },
+      { ...dish(2000), Name: "虾饺" },
+    ],
+    Reservation: { Guests: 2, Arrival: start },
+  });
+  const Draft = {
+    Lines: placed.Order.map((l, i) => ({ ...l, Weights: i ? [0, 1] : [1, 0] })),
+    Total: 4000,
+  };
+  await send(h, "receipt", { Draft });
+  await send(h, "publish", { Draft });
+  await m.goto(base + "/m/" + id);
+  await save(m, "确认账单", "confirm");
+  const paid = await send(h, "collect", { Value: 4000 });
+  await h.goto(url);
+  await click(h, "修改分摊");
+  for (const k of [0, 1]) {
+    await h.locator(".desk .dish").nth(k).click();
+    await h
+      .locator(".player .who")
+      .nth(1 - k)
+      .click();
+    await h.locator(".player .who").nth(k).click();
+  }
+  await click(h, "下一步：分摊优惠");
+  await h.getByLabel("改账原因").fill("对调两人的消费明细");
+  await click(h, "确认并生成结算账单");
+  const latest = await save(h, "发布账单", "publish");
+  assert.deepEqual(latest.Bills[1].Due, [2000, 2000]);
+  assert.deepEqual(latest.Ledger, paid.Ledger);
+  assert.equal(latest.Members[1].NeedsReview, true);
+  assert.equal(latest.Members[1].Confirmed, false);
+  await h.locator("#pending-reviews").getByText(/阿杰/).waitFor();
+  assert(await button(h, "结清并归档").isDisabled());
+  const denied = await h.request.post(endpoint + "/" + id + "/archive", {
+    data: { Revision: latest.Revision },
+  });
+  assert.equal(denied.status(), 422);
+  assert.match((await denied.json()).error, /尚未复核/);
+  await m.reload();
+  await m.getByText(/第 2 版明细待复核/).waitFor();
+  await m.getByText("查看历次明细").click();
+  await shot(m, "a03-member");
+  await shot(h, "a03-host");
+  const stale = await m.request.post(endpoint + "/" + id + "/confirm", {
+    data: { Version: 1 },
+  });
+  assert.equal(stale.status(), 409);
+  await save(m, "确认账单", "confirm");
+  await h.locator("#pending-reviews").waitFor({ state: "hidden" });
+  await click(h, "结清并归档");
+  const archived = await save(h, "确认归档", "archive");
+  assert.equal(archived.Stage, "归档");
+  assert.equal(archived.Members[1].NeedsReview, false);
+  assert.equal(archived.Members[1].Confirmed, true);
+  assert.deepEqual(archived.Ledger, paid.Ledger);
+});

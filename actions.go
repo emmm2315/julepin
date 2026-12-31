@@ -112,10 +112,14 @@ func (e *Event) apply(action string, x Input, me int) error {
 			if !valid(x.Text, 60) || m.Paid >= bill.Due[me] || m.Reported != 0 {
 				return bad
 			}
-			m.Confirmed = true
+			m.Confirmed = !m.NeedsReview
 			m.Method = x.Text
 			m.Reported = bill.Due[me]
 		case "confirm":
+			if m.NeedsReview {
+				e.Log = append(e.Log, fmt.Sprintf("%s 已复核第 %d 版个人明细", m.Name, len(e.Bills)))
+				m.NeedsReview = false
+			}
 			m.Confirmed = true
 		}
 	case "review":
@@ -281,16 +285,7 @@ func (e *Event) apply(action string, x Input, me int) error {
 				return errors.New("请填写改账原因")
 			}
 			if len(e.Bills) > 0 {
-				previous := e.Bills[len(e.Bills)-1]
-				for i := range e.Members {
-					p := &e.Members[i]
-					if !b.samePersonalBill(previous, i) {
-						p.Confirmed = false
-					}
-					if previous.Due[i] != b.Due[i] {
-						p.Reported = 0
-					}
-				}
+				e.trackReviews(e.Bills[len(e.Bills)-1], b)
 			}
 			e.Bills = append(e.Bills, b)
 			e.Draft = x.Draft
@@ -369,6 +364,9 @@ func (e *Event) apply(action string, x Input, me int) error {
 			for i, p := range e.Members {
 				if p.Issue != "" || p.Paid != e.Bills[len(e.Bills)-1].Due[i] {
 					return errors.New("请先处理异议并结清全部差额")
+				}
+				if p.NeedsReview {
+					return fmt.Errorf("%s 尚未复核新版明细，请等待本人确认后再归档", p.Name)
 				}
 			}
 			e.Stage = "归档"

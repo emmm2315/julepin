@@ -222,6 +222,15 @@ export function PersonalBill({ party: e, busy, send }: MemberProps) {
         </div>
       )}
       {m.Reply && <p className="member-hint">发起人回复 · {m.Reply}</p>}
+      {m.NeedsReview && e.Stage === "结算" && (
+        <div className="member-conflict" role="status">
+          <strong>第 {bills.length} 版明细待复核</strong>
+          <p>
+            {balance === 0 ? "款项已结清，无需再次付款。" : ""}
+            请核对变化的项目，确认账单或提出异议。
+          </p>
+        </div>
+      )}
       {bills.length > 1 && <HistoryDetail bills={bills} me={me} />}
       <div className="member-heading bill-heading">
         <h2>我的明细</h2>
@@ -260,7 +269,7 @@ export function PersonalBill({ party: e, busy, send }: MemberProps) {
       </div>
       {e.Stage === "结算" && !m.Issue && (
         <>
-          {balance !== 0 && (
+          {(balance !== 0 || m.NeedsReview) && (
             <div className="bill-actions">
               {balance > 0 && !m.Reported && (
                 <label>
@@ -276,7 +285,7 @@ export function PersonalBill({ party: e, busy, send }: MemberProps) {
                 </label>
               )}
               <button
-                className="full"
+                className={m.NeedsReview ? "primary full" : "full"}
                 disabled={busy || m.Confirmed}
                 onClick={() => send("confirm")}
               >

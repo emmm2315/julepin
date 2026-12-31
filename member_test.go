@@ -178,3 +178,71 @@ func TestWishValidatesEstimatedSubtotal(t *testing.T) {
 		t.Fatal("无效心愿不应生效")
 	}
 }
+
+func TestPaidRevisionRequiresPersonalReview(t *testing.T) {
+	e := memberEvent(t)
+	if err := e.apply("collect", Input{Value: 5600}, 0); err != nil {
+		t.Fatal(err)
+	}
+	d := e.Draft
+	d.Lines = slices.Clone(d.Lines)
+	d.Lines[1].Weights, d.Lines[2].Weights = d.Lines[2].Weights, d.Lines[1].Weights
+	if err := e.apply("publish", Input{Event: Event{Draft: d}, Text: "修订"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if e.Members[0].NeedsReview || !e.Members[1].NeedsReview || e.Members[2].NeedsReview {
+		t.Fatal("复核范围错误")
+	}
+	if e.apply("archive", Input{}, 0) == nil {
+		t.Fatal("未复核不能归档")
+	}
+	legacy := e
+	legacy.Members = slices.Clone(e.Members)
+	legacy.ReviewTracking = false
+	legacy.Members[1].NeedsReview = false
+	legacy.upgradeReviews()
+	if !legacy.Members[1].NeedsReview {
+		t.Fatal("旧版待核账单")
+	}
+	legacy.Members[1].NeedsReview = false
+	legacy.upgradeReviews()
+	if legacy.Members[1].NeedsReview {
+		t.Fatal("不能反复升级")
+	}
+	e.recordPayment(1, 3000, "更正", "误收")
+	e.recordPayment(1, 3200, "收款", "补收")
+	if e.Members[1].Confirmed || !e.Members[1].NeedsReview {
+		t.Fatal("更正金额不能代替复核")
+	}
+	if e.apply("confirm", Input{}, 2) != nil || e.apply("archive", Input{}, 0) == nil {
+		t.Fatal("他人确认不应清除复核")
+	}
+	if e.apply("confirm", Input{}, 1) != nil || e.Members[1].NeedsReview || !e.Members[1].Confirmed || e.apply("archive", Input{}, 0) != nil {
+		t.Fatal("本人复核后可归档")
+	}
+	if len(e.Ledger) != 5 || e.Members[1].Paid != 3200 {
+		t.Fatal("复核不应产生新的收款")
+	}
+}
+
+func TestExampleAndArchiveNeverWaitForSimulatedReviews(t *testing.T) {
+	for _, archived := range []bool{false, true} {
+		e := memberEvent(t)
+		e.Example = !archived
+		if archived {
+			e.Stage = "归档"
+		}
+		e.Bills[1].Service = slices.Clone(e.Bills[1].Service)
+		e.Bills[1].Service[1]++
+		e.upgradeReviews()
+		if e.Members[1].NeedsReview {
+			t.Fatal("不能锁住演示或已归档聚会")
+		}
+		if !archived {
+			e.trackReviews(e.Bills[0], e.Bills[1])
+			if e.Members[1].NeedsReview {
+				t.Fatal("模拟成员无登录会话")
+			}
+		}
+	}
+}
