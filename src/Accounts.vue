@@ -8,6 +8,7 @@ import {
   type Line,
   type Party,
   type Draft,
+  type FeeInputErrors,
 } from "./shared";
 import DraftConflict from "./DraftConflict.vue";
 import Ticket from "./Ticket.vue";
@@ -114,6 +115,10 @@ function readCache() {
   }
 }
 const cache = readCache();
+const invalidFees = ref<FeeInputErrors>({});
+const pendingFees = computed(() =>
+  Object.values(invalidFees.value).some((v) => typeof v === "string"),
+);
 const restored = ref(false);
 const base = ref<Draft>(clone(party.Draft));
 const split = party.Stage === "分账";
@@ -121,7 +126,9 @@ const resetKey = ref(0);
 const sameDraft = (a: Draft, b: Draft) =>
   JSON.stringify(a) === JSON.stringify(b);
 const pendingRevision = computed(
-  () => settling && (!!reason.value || !sameDraft(d.value, base.value)),
+  () =>
+    settling &&
+    (pendingFees.value || !!reason.value || !sameDraft(d.value, base.value)),
 );
 const conflict = ref(false);
 function reconcile() {
@@ -148,6 +155,7 @@ function reconcile() {
   conflict.value = true;
 }
 function resolveDraft(next: Draft, discard = false) {
+  if (discard) invalidFees.value = {};
   if (discard && settling) {
     discardRevision();
     return;
@@ -225,6 +233,7 @@ if (
   (cache.rev === party.Revision || order || (split && cache.base))
 ) {
   d.value = restoreCachedDraft(cache.d, cache.sample);
+  if (split) invalidFees.value = cache.invalidFees || {};
   if (split && cache.base) base.value = cache.base;
   reconcile();
   table.value = cache.table;
@@ -235,6 +244,7 @@ if (
   restored.value = true;
 }
 if (settling && cache) {
+  invalidFees.value = cache.invalidFees || {};
   base.value = cache.base;
   d.value = cache.d;
   reason.value = cache.reason || "";
@@ -242,7 +252,18 @@ if (settling && cache) {
 }
 if (["点菜", "核票", "分账", "结算"].includes(party.Stage))
   watch(
-    [d, table, guests, arrival, booking, sample, base, reason, originalVersion],
+    [
+      d,
+      table,
+      guests,
+      arrival,
+      booking,
+      sample,
+      base,
+      reason,
+      originalVersion,
+      invalidFees,
+    ],
     () => {
       try {
         if (settling && !pendingRevision.value) {
@@ -265,7 +286,10 @@ if (["点菜", "核票", "分账", "结算"].includes(party.Stage))
                 booking: booking.value,
                 sample: sample.value,
               };
-          sessionStorage.setItem(cacheKey, JSON.stringify(saved));
+          sessionStorage.setItem(
+            cacheKey,
+            JSON.stringify({ ...saved, invalidFees: invalidFees.value }),
+          );
         }
         storageError.value = false;
       } catch {
@@ -373,12 +397,17 @@ function pauseRevision() {
 }
 function discardRevision() {
   pauseRevision();
+  invalidFees.value = {};
   discardPrompt.value = false;
   reason.value = "";
   base.value = clone(props.e.Draft);
   d.value = clone(props.e.Draft);
 }
 function submit(action: string, text = "") {
+  if (pendingFees.value) {
+    fees.value = true;
+    return;
+  }
   if (!conflict.value)
     emit(
       "send",
@@ -658,6 +687,10 @@ function submit(action: string, text = "") {
       @resolve="resolveDraft"
     />
     <div v-else :key="resetKey">
+      <div class="draft-banner row" role="alert" v-if="!fees && pendingFees">
+        费用中有未修正的金额，保存或返回核票前请先处理。
+        <button class="end" @click="fees = true">返回修正费用</button>
+      </div>
       <div v-show="!fees">
         <Allocation
           :e="e"
@@ -673,6 +706,7 @@ function submit(action: string, text = "") {
       <Fees
         v-if="fees"
         v-model:reason="reason"
+        v-model:invalid-fees="invalidFees"
         :e="e"
         :d="d"
         :editing="editing"

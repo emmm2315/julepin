@@ -79,3 +79,67 @@ test("A01 后端在轮询前原子合并，拒绝同一字段的旧提交", asyn
   const e = await read(h, id);
   assert.deepEqual([e.Zone, e.Budget, e.Note], ["南门", 15000, Note]);
 });
+
+async function sampleFees(p) {
+  await p.goto(base + "/host");
+  await click(p, "载入五人示例");
+  await click(p, "按原票修正酒水为 ¥76");
+  await click(p, "确认小票并分账");
+  await click(p, "下一步：分摊优惠");
+  await p.locator(".cards").first().waitFor();
+  await p.locator(".options summary").click();
+  return +p.url().split("/").at(-1);
+}
+
+for (const kind of ["一次填入", "逐键输入"])
+  test("A02 " + kind + "后跨步及刷新仍阻止无效优惠发布", async (t) => {
+    const p = await page(t);
+    const id = await sampleFees(p);
+    const discount = p.getByLabel("优惠（元）").first();
+    if (kind === "一次填入") await discount.fill("20.999");
+    else {
+      await discount.fill("");
+      await discount.pressSequentially("20.999", { delay: 25 });
+    }
+    await click(p, "确认并生成结算账单");
+    assert.equal(await p.locator("dialog[open]").count(), 0);
+    await click(p, "返回调整分账");
+    await p.getByText(/费用中有未修正的金额/).waitFor();
+    await click(p, "下一步：分摊优惠");
+    assert.equal(await discount.inputValue(), "20.999");
+    await p.reload();
+    await click(p, "返回修正费用");
+    assert.equal(await discount.inputValue(), "20.999");
+    await click(p, "确认并生成结算账单");
+    await p.locator(".options[open] input:focus").waitFor();
+    assert.equal(await p.locator("dialog[open]").count(), 0);
+    assert.equal((await read(p, id)).Bills, null);
+    await shot(p, kind === "一次填入" ? "a02-paste" : "a02-typing");
+    await discount.fill("20.99");
+    await click(p, "确认并生成结算账单");
+    const value = await save(p, "发布账单", "publish");
+    assert.equal(value.Bills[0].Discount, 2099);
+    assert.equal(
+      value.Bills[0].Due.reduce((a, b) => a + b, 0),
+      35701,
+    );
+  });
+
+test("A02 多个错误各自恢复，不能在分账页绕过校验保存", async (t) => {
+  const p = await page(t, 390);
+  const id = await sampleFees(p);
+  const before = await read(p, id);
+  await p.getByLabel("优惠（元）").first().fill("40.000");
+  await p.getByLabel("附加费（元，均摊）").fill("");
+  await click(p, "返回调整分账");
+  await click(p, "保存草稿");
+  await p.getByText(/2 处待修正/).waitFor();
+  assert.equal((await read(p, id)).Revision, before.Revision);
+  await click(p, "恢复优惠为 ¥40.00");
+  await p.getByText(/1 处待修正/).waitFor();
+  assert.equal(await p.getByLabel("附加费（元，均摊）").inputValue(), "");
+  await click(p, "恢复附加费为 ¥0.00");
+  const v = await save(p, "保存草稿", "draft");
+  assert.equal(v.Draft.Discount, 4000);
+  assert.equal(v.Draft.Fee, 0);
+});

@@ -1,18 +1,23 @@
 <script setup lang="ts">
-import { ref, watch, useId } from "vue";
+import { ref, watch, useId, onMounted } from "vue";
 import { parseMoney } from "./shared";
 defineOptions({ inheritAttrs: false });
 const cents = defineModel<number>({ required: true });
+const invalidText = defineModel<string>("invalidText");
 const props = defineProps<{ zero?: boolean }>();
 const issue = ref("");
 const messageId = useId();
 const input = ref<HTMLInputElement>();
 const display = () =>
   cents.value === 0 && !props.zero ? "" : String(cents.value / 100);
-const raw = ref(display());
+const raw = ref(invalidText.value ?? display());
+onMounted(() => {
+  if (invalidText.value !== undefined && input.value) update(input.value);
+});
 function reset() {
   raw.value = display();
   issue.value = "";
+  invalidText.value = undefined;
   input.value?.setCustomValidity("");
 }
 defineExpose({ reset, issue });
@@ -25,6 +30,7 @@ function update(el: HTMLInputElement) {
   const value = parseMoney(raw.value, props.zero);
   issue.value = value.error;
   el.setCustomValidity(issue.value);
+  invalidText.value = issue.value ? raw.value : undefined;
   if (!issue.value) cents.value = value.cents;
 }
 </script>

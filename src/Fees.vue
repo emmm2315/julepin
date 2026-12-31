@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onUnmounted, nextTick } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { Ticket, Utensils, Dices, Coins } from "lucide-vue-next";
 import Modal from "./Modal.vue";
 import Money from "./Money.vue";
@@ -14,6 +14,7 @@ import {
   type Party,
   type Draft,
   type Bill,
+  type FeeInputErrors,
 } from "./shared";
 const props = defineProps<{
   d: Draft;
@@ -24,9 +25,13 @@ const props = defineProps<{
 const emit = defineEmits(["back", "save", "publish", "sync"]);
 const people = props.e.Members;
 const reason = defineModel<string>("reason", { required: true });
+const invalidFees = defineModel<FeeInputErrors>("invalidFees", {
+  required: true,
+});
 type MoneyField = InstanceType<typeof Money>;
 const minimumField = ref<MoneyField>(),
   discountField = ref<MoneyField>(),
+  extraField = ref<MoneyField>(),
   seatField = ref<MoneyField>(),
   seatPicker = ref<MoneyField>();
 const popup = ref(""),
@@ -172,6 +177,23 @@ function applySeat(n: number) {
   });
 }
 const options = ref<HTMLDetailsElement>();
+const fields = [
+  { key: "Minimum", label: "满减门槛", input: minimumField },
+  { key: "Discount", label: "优惠", input: discountField },
+  { key: "Fee", label: "附加费", input: extraField },
+  { key: "SeatFee", label: "每人餐位费", input: seatField },
+] as const;
+const corrections = computed(() =>
+  fields.filter((f) => invalidFees.value[f.key] !== undefined),
+);
+onMounted(() => {
+  countInvalid();
+  if (invalidCount.value && options.value) options.value.open = true;
+});
+function restoreAmount(input: MoneyField | undefined) {
+  input?.reset();
+  nextTick(countInvalid);
+}
 const invalidCount = ref(0);
 const net = computed(() =>
   current.value ? props.d.Total - sum(current.value.Due) : 0,
@@ -268,10 +290,9 @@ function confirm() {
       <section class="dark">
         <div>
           <span
-            >菜品原价 {{ money(d.Total) }}　·　{{
-              people.length
-            }}
-            人最终实付</span
+            >菜品原价 {{ money(d.Total) }}　·　{{ people.length }} 人{{
+              invalidCount ? "试算参考（金额待修正）" : "最终实付"
+            }}</span
           >
           <h1>{{ current ? money(sum(current.Due)) : "—" }}</h1>
         </div>
@@ -296,19 +317,27 @@ function confirm() {
           <label
             >满减门槛（元）<Money
               ref="minimumField"
+              v-model:invalid-text="invalidFees.Minimum"
               zero
               v-model="d.Minimum"
               @update:modelValue="d.Coupon = ''" /></label
           ><label
             >优惠（元）<Money
               ref="discountField"
+              v-model:invalid-text="invalidFees.Discount"
               zero
               v-model="d.Discount"
               @update:modelValue="d.Coupon = ''" /></label
-          ><label>附加费（元，均摊）<Money zero v-model="d.Fee" /></label
+          ><label
+            >附加费（元，均摊）<Money
+              ref="extraField"
+              zero
+              v-model="d.Fee"
+              v-model:invalid-text="invalidFees.Fee" /></label
           ><label
             >每人餐位费（元）<Money
               ref="seatField"
+              v-model:invalid-text="invalidFees.SeatFee"
               zero
               v-model="d.SeatFee" /></label
           ><label
@@ -341,6 +370,14 @@ function confirm() {
         @click="checkForm"
       >
         定位错误
+      </button>
+      <button
+        v-for="field in corrections"
+        :key="field.key"
+        type="button"
+        @click="restoreAmount(field.input.value)"
+      >
+        恢复{{ field.label }}为 {{ money(d[field.key]) }}
       </button>
     </div>
     <div role="alert" class="field-error row" v-if="error">
@@ -377,7 +414,8 @@ function confirm() {
     <button v-if="error && d.Lucky" @click="automatic">恢复自动补齐</button>
     <section class="dock">
       <strong>实付合计　{{ current ? money(sum(current.Due)) : "—" }}</strong
-      ><small v-if="current">{{ people.length }} 张凭证合计核验通过</small
+      ><small v-if="invalidCount" class="warn">先修正费用再发布</small
+      ><small v-else-if="current">{{ people.length }} 张凭证合计核验通过</small
       ><button class="end" @click="$emit('back')">返回调整分账</button
       ><button
         v-if="!editing"

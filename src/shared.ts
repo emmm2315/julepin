@@ -62,6 +62,10 @@ export type Draft = {
   Equal: boolean;
   Note: string;
 };
+// Invalid text is kept in the local editor, never in the numeric server draft.
+export type FeeInputErrors = Partial<
+  Record<"Minimum" | "Discount" | "Fee" | "SeatFee", string>
+>;
 export type Bill = Draft & {
   Saving: number;
   Tail: number;
