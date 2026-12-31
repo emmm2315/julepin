@@ -116,7 +116,7 @@ function differences() {
     {
       label: "尾差顺序",
       fields: ["ExtraTo"],
-      show: (d) => people[d.ExtraTo - 1]?.Name || "默认",
+      show: (d) => people[d.ExtraTo - 1]?.Name || "同余数轮换（默认）",
     },
     {
       label: "分厘彩蛋",

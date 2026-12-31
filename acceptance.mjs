@@ -206,3 +206,75 @@ test("A03 已收齐后同额换菜，个人可复核且归档受服务端保护"
   assert.equal(archived.Members[1].Confirmed, true);
   assert.deepEqual(archived.Ledger, paid.Ledger);
 });
+
+test("A04 三人均分三十道菜，两端按分轮换且手动优先人可切回", async (t) => {
+  const { h, m, Code, url, id, send } = await party(t);
+  const third = await page(t, 390);
+  await post(third, "/join", { Code, Profile: profile("小何") });
+  await send(h, "start", {
+    Shops: [
+      { Name: "甲店", Price: 5000 },
+      { Name: "乙店", Price: 8000 },
+    ],
+  });
+  for (const p of [h, m, third]) await send(p, "vote", { Value: 1 });
+  await send(h, "lock");
+  const placed = await send(h, "order", {
+    Order: Array.from({ length: 30 }, (_, i) => ({
+      ...dish(1000),
+      Name: "小菜 " + (i + 1),
+    })),
+    Reservation: { Guests: 3, Arrival: start },
+  });
+  const Draft = {
+    Lines: placed.Order.map((l) => ({ ...l, Weights: [1, 1, 1] })),
+    Total: 30000,
+  };
+  await send(h, "receipt", { Draft });
+  await h.goto(url);
+  await h.locator(".player").nth(2).waitFor();
+  const expected = [10000, 10000, 10000];
+  const preview = await send(h, "preview", { Draft });
+  assert.deepEqual(preview.Due, expected);
+  const format = (c) => "¥" + (c / 100).toFixed(2);
+  const gross = async () => h.locator(".player .who p").allTextContents();
+  assert.deepEqual(
+    await gross(),
+    expected.map((c) => "全桌累计 " + format(c)),
+  );
+  for (const k of [0, 1, 2, 4, 28, 29]) {
+    await h.locator(".desk button.dish").nth(k).click();
+    assert.deepEqual(
+      await h.locator(".player strong.orange").allTextContents(),
+      preview.Shares[k].map(format),
+    );
+  }
+  await click(h, "下一步：分摊优惠");
+  const totals = h.locator(".cards article h2");
+  await totals.nth(2).waitFor();
+  assert.deepEqual(await totals.allTextContents(), expected.map(format));
+  await h.locator(".options summary").click();
+  const extra = h.getByLabel("尾差优先顺序");
+  await extra.selectOption("2");
+  await totals.nth(2).waitFor();
+  assert.deepEqual(
+    await totals.allTextContents(),
+    [9990, 10020, 9990].map(format),
+  );
+  await click(h, "返回调整分账");
+  assert.deepEqual(
+    await gross(),
+    [9990, 10020, 9990].map((c) => "全桌累计 " + format(c)),
+  );
+  await click(h, "下一步：分摊优惠");
+  await h.locator(".options summary").click();
+  await extra.selectOption("0");
+  await totals.nth(2).waitFor();
+  await h.locator(".options summary").click();
+  await shot(h, "a04-balanced");
+  await click(h, "确认并生成结算账单");
+  const value = await save(h, "发布账单", "publish");
+  assert.deepEqual(value.Bills[0].Due, expected);
+  assert.deepEqual(value.Bills[0].Shares, preview.Shares);
+  assert.equal((await read(m, id)).Bills[0].Due[1], 10000);
+});

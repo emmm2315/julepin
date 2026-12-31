@@ -181,7 +181,12 @@ func sum(a []int) int {
 	}
 	return t
 }
-func distribute(amount int, w []int, offset int) []int {
+
+// For item lines only, remember the next seat within each group tied at
+// the cutoff. A 64-bit mask covers all maxMembers seats. State is per bill.
+type tieTurns map[uint64]int
+
+func distribute(amount int, w []int, offset int, turns tieTurns) []int {
 	n := len(w)
 	out := make([]int, n)
 	total := sum(w)
@@ -193,9 +198,30 @@ func distribute(amount int, w []int, offset int) []int {
 		out[i] = amount * v / total
 		ids[i] = (i + offset) % n
 	}
-	sort.SliceStable(ids, func(i, j int) bool { return amount*w[ids[i]]%total > amount*w[ids[j]]%total })
-	for _, id := range ids[:amount-sum(out)] {
-		out[id]++
+	remainder := func(id int) int { return amount * w[id] % total }
+	sort.SliceStable(ids, func(i, j int) bool { return remainder(ids[i]) > remainder(ids[j]) })
+	left := amount - sum(out)
+	for left > 0 {
+		end := 1
+		for end < len(ids) && remainder(ids[end]) == remainder(ids[0]) {
+			end++
+		}
+		group := ids[:end]
+		count := min(left, end)
+		first := 0
+		if turns != nil && count < end {
+			var mask uint64
+			for _, seat := range group {
+				mask |= 1 << seat
+			}
+			first = turns[mask]
+			turns[mask] = (first + count) % end
+		}
+		for i := 0; i < count; i++ {
+			out[group[(first+i)%end]]++
+		}
+		left -= count
+		ids = ids[end:]
 	}
 	return out
 }
@@ -221,22 +247,16 @@ func (e Event) calculate(d Draft) (Bill, error) {
 	for j := range ones {
 		ones[j] = 1
 	}
-	for i, l := range d.Lines {
+	offset := max(0, d.ExtraTo-1)
+	var turns tieTurns
+	if d.ExtraTo == 0 {
+		turns = make(tieTurns)
+	}
+	for _, l := range d.Lines {
 		if sum(l.Weights) == 0 || l.Units && sum(l.Weights) != l.Qty {
 			return b, errors.New(l.Name + " 尚未分配完整")
 		}
-		offset := 0
-		// Match the original five-person example's second repeating split.
-		if i == 4 {
-			offset = 1
-		}
-		if d.ExtraTo < 0 || d.ExtraTo > n {
-			return b, errors.New("请选择有效的尾差顺序")
-		}
-		if d.ExtraTo > 0 {
-			offset = d.ExtraTo - 1
-		}
-		shares := distribute(l.Amount, l.Weights, offset)
+		shares := distribute(l.Amount, l.Weights, offset, turns)
 		b.Shares = append(b.Shares, shares)
 		for j, v := range shares {
 			b.Due[j] += v
@@ -253,9 +273,8 @@ func (e Event) calculate(d Draft) (Bill, error) {
 	if d.RoundTo > 0 {
 		b.Rounding = (total + service - b.Saving) % d.RoundTo
 	}
-	offset := max(0, d.ExtraTo-1)
-	b.Rebate = distribute(b.Saving+b.Rounding, weights, offset)
-	b.Service = distribute(service, ones, offset)
+	b.Rebate = distribute(b.Saving+b.Rounding, weights, offset, nil)
+	b.Service = distribute(service, ones, offset, nil)
 	// Compare independently rounded rebates with the exact table discount.
 	b.Adjust = make([]int, n)
 	rounded := make([]int, n)

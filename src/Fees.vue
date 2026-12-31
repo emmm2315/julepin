@@ -348,7 +348,7 @@ function confirm() {
             </select></label
           ><label
             >尾差优先顺序<select v-model="d.ExtraTo">
-              <option :value="0">默认顺序</option>
+              <option :value="0">同余数轮换（默认）</option>
               <option v-for="(m, i) in people" :value="i + 1">
                 {{ m.Name }}
               </option>
@@ -389,9 +389,14 @@ function confirm() {
       <div class="luck row">
         <strong>{{
           current.Tail
-            ? "分厘尾差 " + (current.Tail > 0 ? "+" : "") + money(current.Tail)
-            : "正好整除 · 无分厘尾差"
-        }}</strong><span v-if="d.Lucky"
+            ? "优惠尾差 " + (current.Tail > 0 ? "+" : "") + money(current.Tail)
+            : "优惠无尾差"
+        }}</strong><span>{{
+          d.ExtraTo
+            ? "菜品同余数优先 · " + people[d.ExtraTo - 1].Name
+            : "菜品同余数轮流分配"
+        }}</span
+        ><span v-if="d.Lucky"
           >{{ people[d.Lucky - 1]?.Name }} · {{ d.Stamp }}</span
         ><button class="end" type="button" @click="popup = 'egg'">
           <Dices />尾差与彩蛋
@@ -503,7 +508,7 @@ function confirm() {
   >
   <Modal v-if="popup === 'egg'" title="个性化分厘彩蛋工坊" @close="popup = ''"
     ><p>
-      选择分厘尾差的处理方式。不选彩蛋时按余数自动分配；没有尾差时只显示称号。
+      这里仅分配优惠和抹零的尾差。菜品按行计算，若多人余数相同，默认轮流承担多出的分。也可以在费用设置中指定优先人。
     </p>
     <div class="row">
       <button @click="automatic">自动补齐</button

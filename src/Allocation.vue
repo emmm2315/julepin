@@ -20,6 +20,7 @@ import {
 } from "./shared";
 import Face from "./Face.vue";
 import Modal from "./Modal.vue";
+import { allocateLines } from "./lineShares";
 const props = defineProps<{
   e: Party;
   d: Draft;
@@ -73,27 +74,7 @@ const ids = (l: Line) =>
 const complete = (l: Line) =>
   l.Units ? sum(l.Weights) === l.Qty : sum(l.Weights) > 0;
 const errors = computed(() => rows.value.filter((l) => !complete(l)));
-const exact = computed(() =>
-  rows.value.map((l, k) => {
-    const n = sum(l.Weights),
-      den = l.Units ? l.Qty : n;
-    if (!den) return people.map(() => 0);
-    const values = l.Weights.map((w) => Math.floor((l.Amount * w) / den));
-    const start = props.d.ExtraTo ? props.d.ExtraTo - 1 : k === 4 ? 1 : 0;
-    const order = people
-      .map((_, i) => (i + start) % people.length)
-      .sort(
-        (a, b) =>
-          ((l.Amount * l.Weights[b]) % den) - ((l.Amount * l.Weights[a]) % den),
-      );
-    for (const j of order.slice(
-      0,
-      Math.round((l.Amount * n) / den) - sum(values),
-    ))
-      values[j]++;
-    return values;
-  }),
-);
+const exact = computed(() => allocateLines(rows.value, props.d.ExtraTo));
 const gross = computed(() =>
   people.map((_, i) => sum(exact.value.map((r) => r[i]))),
 );
@@ -463,8 +444,7 @@ watch([active, byPerson], () => {
           (line.Units && complete(line)
             ? "已分完，加号会从其他成员转来一" + units(line)
             : "")
-        }}</span
-        ><button class="text end" @click="popup = 'rules'">
+        }}</span><button class="text end" @click="popup = 'rules'">
           <CircleHelp />规则说明
         </button>
       </div>
@@ -610,7 +590,10 @@ watch([active, byPerson], () => {
       <p>
         3. 点击瓶子轮换归属。分完后再点加号，将从持有份数最多的其他成员转一份。
       </p>
-      <p>4. 下一步可比较优惠、调整餐位费和处理尾差。</p>
+      <p>
+        4.
+        每道菜按分计算，先分给余数较大的人。余数相同的成员轮流承担多出的分。下一步可以指定优先人。
+      </p>
       <button class="primary full" @click="popup = ''">
         我知道了
       </button></template
