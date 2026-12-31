@@ -278,3 +278,148 @@ test("A04 三人均分三十道菜，两端按分轮换且手动优先人可切�
   assert.deepEqual(value.Bills[0].Shares, preview.Shares);
   assert.equal((await read(m, id)).Bills[0].Due[1], 10000);
 });
+
+const fillParty = async (p) => {
+  await p.goto(base + "/host/new");
+  await p.getByLabel("聚会名称").fill("同学聚会");
+  await p.getByLabel("我的昵称").fill("小林");
+  await p.getByLabel("商圈").fill("南门");
+};
+const events = async (p) => (await p.request.get(endpoint)).json();
+
+test("A05 首次直达创建页，写入后掉线，刷新再试只返回原场次", async (t) => {
+  const p = await page(t, 390);
+  await fillParty(p);
+  let submitted, recorded;
+  await p.route(
+    endpoint,
+    async (route) => {
+      submitted = route.request().postDataJSON();
+      const r = await route.fetch();
+      assert.equal(r.status(), 200);
+      recorded = await r.json();
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  await click(p, "创建聚会并邀请");
+  await p.getByText(/创建结果待确认/).waitFor();
+  assert.equal((await events(p)).length, 1);
+  assert.match(submitted.RequestID, /^[a-f0-9]{32}$/);
+  await p.reload();
+  await p.getByText(/创建结果待确认/).waitFor();
+  await shot(p, "a05-retry");
+  await click(p, "放弃重试");
+  await click(p, "保留请求");
+  const retry = p.waitForRequest(
+    (r) => r.url() === endpoint && r.method() === "POST",
+  );
+  await click(p, "核对并重试");
+  assert.deepEqual((await retry).postDataJSON(), submitted);
+  await p.waitForURL(base + "/host/" + recorded.ID);
+  assert.equal(await p.locator(".code").innerText(), recorded.Code);
+  assert.equal((await events(p)).length, 1);
+  await fillParty(p);
+  const another = p.waitForRequest(
+    (r) => r.url() === endpoint && r.method() === "POST",
+  );
+  await click(p, "创建聚会并邀请");
+  await p.locator(".code").waitFor();
+  assert.notEqual(
+    (await another).postDataJSON().RequestID,
+    submitted.RequestID,
+  );
+  const all = await events(p);
+  assert.equal(all.length, 2);
+  assert.notEqual(all[0].ID, all[1].ID);
+});
+
+test("A05 发送前断线，重连创建一次，主动放弃后保留输入", async (t) => {
+  const p = await page(t);
+  await fillParty(p);
+  await p.context().setOffline(true);
+  await click(p, "创建聚会并邀请");
+  await p.getByText(/创建结果待确认/).waitFor();
+  await p.context().setOffline(false);
+  await click(p, "放弃重试");
+  await click(p, "确认放弃重试");
+  assert.equal(await p.getByLabel("聚会名称").inputValue(), "同学聚会");
+  await p.route(endpoint, (route) => route.abort("failed"), { times: 1 });
+  await click(p, "创建聚会并邀请");
+  await p.getByText(/创建结果待确认/).waitFor();
+  assert.equal((await events(p)).length, 0);
+  await click(p, "核对并重试");
+  await p.locator(".code").waitFor();
+  assert.equal((await events(p)).length, 1);
+});
+
+test("A05 并发重试只创建一次，不同内容或身份不能复用编号", async (t) => {
+  const h = await page(t),
+    stranger = await page(t);
+  await events(h);
+  await events(stranger);
+  const RequestID = crypto.randomUUID().replaceAll("-", "");
+  const payload = {
+    Title: "同名聚会",
+    Zone: "东门",
+    Start: start,
+    Budget: 9000,
+    Profile: profile("小林"),
+    RequestID,
+  };
+  const responses = await Promise.all(
+    Array.from({ length: 6 }, () => post(h, "", payload)),
+  );
+  assert.equal(new Set(responses.map((r) => r.ID)).size, 1);
+  assert.equal(new Set(responses.map((r) => r.Code)).size, 1);
+  const first = responses[0];
+  assert.equal(first.Revision, 1);
+  const updated = await post(h, "/" + first.ID + "/info", {
+    ...payload,
+    Revision: 1,
+    Title: "已更新聚会名",
+  });
+  const replay = await post(h, "", payload);
+  assert.equal(replay.Title, "已更新聚会名");
+  assert.equal(replay.Revision, updated.Revision);
+  assert.equal((await events(h)).length, 1);
+  assert.equal(
+    (
+      await h.request.post(endpoint, { data: { ...payload, Zone: "西门" } })
+    ).status(),
+    409,
+  );
+  assert.equal(
+    (await stranger.request.post(endpoint, { data: payload })).status(),
+    409,
+  );
+  assert.equal((await events(stranger)).length, 0);
+  assert.equal(
+    (
+      await h.request.post(endpoint, {
+        data: { ...payload, RequestID: "bad-id" },
+      })
+    ).status(),
+    422,
+  );
+});
+
+test("A05 五人示例回执中断也能恢复同一场练习", async (t) => {
+  const h = await page(t);
+  await h.goto(base + "/host");
+  await h.locator(".hero").waitFor();
+  let id;
+  await h.route(endpoint, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const r = await route.fetch();
+    id = (await r.json()).ID;
+    await route.abort("failed");
+  });
+  await click(h, "载入五人示例");
+  await h.getByText(/创建结果待确认/).waitFor();
+  await h.unroute(endpoint);
+  await h.reload();
+  await click(h, "核对并重试");
+  await h.waitForURL(base + "/host/" + id);
+  assert.equal((await events(h)).length, 1);
+});

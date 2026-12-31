@@ -10,6 +10,7 @@ import (
 var errFormConflict = errors.New("另一窗口更新了这份表单，请核对两份内容再保存")
 
 type Input struct {
+	RequestID     string
 	AcceptChanges bool
 	InfoBase      *PartyInfo
 	Previous      *int

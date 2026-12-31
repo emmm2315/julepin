@@ -24,9 +24,11 @@ import (
 var web embed.FS
 
 type Record struct {
-	ID   uint
-	Code string `gorm:"uniqueIndex"`
-	Data string `gorm:"type:jsonb;not null"`
+	ID           uint
+	Code         string  `gorm:"uniqueIndex"`
+	Data         string  `gorm:"type:jsonb;not null"`
+	CreationKey  *string `gorm:"size:32;uniqueIndex"`
+	CreationHash string  `gorm:"size:64"`
 }
 type Access struct {
 	RecordID uint   `gorm:"primaryKey;autoIncrement:false"`
@@ -86,6 +88,9 @@ func router(db *gorm.DB) *gin.Engine {
 			c.AbortWithStatus(415)
 		}
 	})
+	// Set the identity cookie before a first create, even when its POST
+	// response is lost and the form has to retry from a fresh page.
+	api.GET("/session", func(c *gin.Context) { c.JSON(200, gin.H{"Ready": true}) })
 	api.GET("", func(c *gin.Context) {
 		var rows []struct {
 			ID                        uint
@@ -149,6 +154,11 @@ func router(db *gorm.DB) *gin.Engine {
 			var e Event
 			me := 0
 			status = 422
+			if op == "create" {
+				if err := row.bindCreation(x, session); err != nil {
+					return err
+				}
+			}
 			if op == "create" && x.Example {
 				row.Code = strings.ToUpper(token(5))
 				e = exampleParty(row.Code)
@@ -240,7 +250,24 @@ func router(db *gorm.DB) *gin.Engine {
 				return err
 			}
 			row.Data = string(data)
-			if err := tx.Save(&row).Error; err != nil {
+			if op == "create" && row.CreationKey != nil {
+				replay, err := row.insertOnce(tx)
+				if err != nil {
+					if errors.Is(err, errCreationConflict) {
+						status = 409
+					}
+					return err
+				}
+				if replay {
+					if err := json.Unmarshal([]byte(row.Data), &e); err != nil {
+						return err
+					}
+					e.upgradeLines()
+					e.upgradeReviews()
+					result = view(e, row.ID, 0)
+					return nil
+				}
+			} else if err := tx.Save(&row).Error; err != nil {
 				return err
 			}
 			if op == "create" || op == "join" {

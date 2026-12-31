@@ -155,7 +155,11 @@ export class RequestError extends Error {
 export function explain(err: unknown) {
   return err instanceof Error ? err.message : "操作失败，请重试";
 }
-export async function api<T = Party>(path = "", data?: object): Promise<T> {
+export async function api<T = Party>(
+  path = "",
+  data?: object,
+  signal?: AbortSignal,
+): Promise<T> {
   let res: Response;
   try {
     res = await fetch(
@@ -163,10 +167,11 @@ export async function api<T = Party>(path = "", data?: object): Promise<T> {
       data
         ? {
             method: "POST",
+            signal,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(data),
           }
-        : {},
+        : { signal },
     );
   } catch {
     throw new RequestError(

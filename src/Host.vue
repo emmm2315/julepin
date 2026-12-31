@@ -31,10 +31,15 @@ import Money from "./Money.vue";
 import InfoEditor from "./InfoEditor.vue";
 import Accounts from "./Accounts.vue";
 import Dashboard from "./Dashboard.vue";
+import { newRequestID, submitCreation, type Creation } from "./creation";
 const retryDraft = ref(false),
   accounts = ref<InstanceType<typeof Accounts>>();
 const budgetField = ref<InstanceType<typeof Money>>();
 const creating = location.pathname === "/host/new";
+const createKey = creating ? "jlp:pending-party" : "jlp:pending-example";
+const pendingCreate = ref<Creation>();
+const creationMessage = ref("");
+const cancelCreate = ref(false);
 const e = ref<Party>(),
   list = ref<Summary[]>(),
   error = ref(""),
@@ -199,6 +204,19 @@ onMounted(() => {
     Object.assign(form.value, JSON.parse(sessionStorage.getItem("reuse")!));
     sessionStorage.removeItem("reuse");
   }
+  if (!id) {
+    const savedIntent = sessionStorage.getItem(createKey);
+    if (savedIntent) {
+      const item: Creation = JSON.parse(savedIntent);
+      pendingCreate.value = item;
+      if (item.details && item.profile) {
+        form.value = clone(item.details);
+        profile.value = clone(item.profile);
+        early.value = !!item.profile.Leave;
+        remember.value = !!item.remember;
+      }
+    }
+  }
   if (creating)
     watch(
       [form, profile, early],
@@ -236,36 +254,19 @@ async function send(op: string, data: object = {}, onSuccess?: () => void) {
   retryDraft.value = false;
   error.value = "";
   try {
-    if (creating) {
-      const v = await api("", {
-        ...form.value,
-        Profile: {
-          ...profile.value,
-          Leave: early.value ? profile.value.Leave : "",
-        },
-      });
-      if (remember.value)
-        localStorage.setItem(
-          "taste",
-          JSON.stringify({ ...profile.value, Leave: "" }),
-        );
-      sessionStorage.removeItem("new-party");
-      location.assign("/host/" + v.ID);
-    } else {
-      const v = await api("/" + id + "/" + op, {
-        Revision: e.value!.Revision,
-        ...data,
-      });
-      if (op === "start") sessionStorage.removeItem(shopKey);
-      if (e.value && e.value.Stage !== v.Stage)
-        sessionStorage.removeItem("jlp:" + id + ":" + e.value.Stage);
-      if (op === "info") editing.value = false;
-      e.value = v;
-      onSuccess?.();
-      toast("已保存");
-      if (!["draft", "paid", "resolve", "correct-payment"].includes(op))
-        window.scrollTo(0, 0);
-    }
+    const v = await api("/" + id + "/" + op, {
+      Revision: e.value!.Revision,
+      ...data,
+    });
+    if (op === "start") sessionStorage.removeItem(shopKey);
+    if (e.value && e.value.Stage !== v.Stage)
+      sessionStorage.removeItem("jlp:" + id + ":" + e.value.Stage);
+    if (op === "info") editing.value = false;
+    e.value = v;
+    onSuccess?.();
+    toast("已保存");
+    if (!["draft", "paid", "resolve", "correct-payment"].includes(op))
+      window.scrollTo(0, 0);
   } catch (err) {
     if (op === "info" && err instanceof RequestError && err.status === 409) {
       busy.value = false;
@@ -280,15 +281,56 @@ async function send(op: string, data: object = {}, onSuccess?: () => void) {
     busy.value = false;
   }
 }
-async function example() {
+function forgetCreation() {
+  sessionStorage.removeItem(createKey);
+  pendingCreate.value = undefined;
+  creationMessage.value = "";
+  cancelCreate.value = false;
+}
+async function create() {
   if (busy.value) return;
   busy.value = true;
+  error.value = "";
+  creationMessage.value = "";
   try {
-    const v = await api("", { Example: true });
-    location.assign("/host/" + v.ID);
+    if (!pendingCreate.value) {
+      const intent: Creation = { requestID: newRequestID() };
+      if (creating) {
+        intent.details = clone(form.value);
+        intent.profile = clone({
+          ...profile.value,
+          Leave: early.value ? profile.value.Leave : "",
+        });
+        intent.remember = remember.value;
+      }
+      sessionStorage.setItem(createKey, JSON.stringify(intent));
+      pendingCreate.value = intent;
+    }
+    const intent = pendingCreate.value;
+    const v = await submitCreation(intent);
+    if (creating) {
+      if (intent.remember && intent.profile) {
+        try {
+          localStorage.setItem(
+            "taste",
+            JSON.stringify({ ...intent.profile, Leave: "" }),
+          );
+        } catch {
+          /* The server already saved the event. */
+        }
+      }
+      sessionStorage.removeItem("new-party");
+    }
+    forgetCreation();
+    if (creating) location.replace("/host/" + v.ID);
+    else location.assign("/host/" + v.ID);
   } catch (err) {
-    error.value = explain(err);
+    if (err instanceof RequestError && [400, 422].includes(err.status))
+      forgetCreation();
+    if (pendingCreate.value) creationMessage.value = explain(err);
+    else error.value = explain(err);
     busy.value = false;
+    window.scrollTo(0, 0);
   }
 }
 async function copy() {
@@ -337,17 +379,52 @@ function reuse() {
       {{ error }}
       <button v-if="retryDraft" :disabled="busy" @click="accounts?.retry()">
         重试保存</button
-      ><button v-else @click="load">重新同步</button>
+      ><button v-else-if="creating" @click="error = ''">关闭</button>
+      <button v-else @click="load">重新同步</button>
     </div>
+    <section v-if="pendingCreate" class="create-progress" role="alert">
+      <h2>
+        {{ busy ? "正在核对创建结果…" : "创建结果待确认" }} ·
+        {{ pendingCreate.details?.Title || "五人示例" }}
+      </h2>
+      <template v-if="!busy">
+        <p v-if="creationMessage">{{ creationMessage }}</p>
+        <p>本页保留了这次提交。重试时会核对原请求，已创建的聚会会直接打开。</p>
+        <div class="row">
+          <button class="primary" type="button" @click="create">
+            核对并重试
+          </button>
+          <a v-if="creating" class="btn" href="/host">查看我的聚会</a>
+          <button type="button" class="text" @click="cancelCreate = true">
+            放弃重试
+          </button>
+        </div>
+      </template>
+    </section>
+    <Modal
+      v-if="cancelCreate"
+      title="放弃本次创建请求？"
+      @close="cancelCreate = false"
+    >
+      <p>请先核对首页。已创建的聚会不会被删除，放弃后再提交会创建新的一场。</p>
+      <div class="foot">
+        <button @click="cancelCreate = false">保留请求</button
+        ><button class="primary" @click="forgetCreation">确认放弃重试</button>
+      </div>
+    </Modal>
     <div v-if="notice" role="status" class="toast">{{ notice }}</div>
     <Dashboard
       v-if="!creating && !id"
       :list="list"
-      :busy="busy"
+      :busy="busy || !!pendingCreate"
       :error="error"
-      @example="example"
+      @example="create"
     />
-    <form v-else-if="creating" @submit.prevent="send('')">
+    <form
+      v-else-if="creating"
+      :inert="!!pendingCreate"
+      @submit.prevent="create"
+    >
       <div class="title">
         <div>
           <h1>约一场聚餐</h1>
@@ -783,3 +860,16 @@ function reuse() {
     </template>
   </main>
 </template>
+<style scoped>
+.create-progress {
+  margin-bottom: 16px;
+  background: #fff7ef;
+  border-color: #f3c9a6;
+}
+.create-progress h2 {
+  color: #793716;
+}
+.create-progress .row {
+  margin-top: 12px;
+}
+</style>
