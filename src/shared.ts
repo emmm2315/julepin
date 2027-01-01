@@ -135,12 +135,13 @@ export const blank = (): Profile => ({
   Avoid: [],
 });
 export const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
-export function parseMoney(raw: string, zero = false) {
+export function parseMoney(raw: string, zero = false, maxYuan = 100000) {
   if (!/^\d+(\.\d{1,2})?$/.test(raw))
     return { error: "请输入金额，最多两位小数", cents: 0 };
   const [whole, fraction = ""] = raw.split(".");
   const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-  if (cents > 10000000) return { error: "金额不能超过 10 万元", cents: 0 };
+  if (cents > maxYuan * 100)
+    return { error: "金额不能超过 " + maxYuan / 10000 + " 万元", cents: 0 };
   if (!zero && cents === 0) return { error: "金额必须大于零", cents: 0 };
   return { cents, error: "" };
 }

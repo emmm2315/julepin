@@ -116,8 +116,10 @@ function readCache() {
 }
 const cache = readCache();
 const invalidFees = ref<FeeInputErrors>({});
-const pendingFees = computed(() =>
-  Object.values(invalidFees.value).some((v) => typeof v === "string"),
+const pendingFees = computed(
+  () =>
+    d.value.Discount > d.value.Total ||
+    Object.values(invalidFees.value).some((v) => typeof v === "string"),
 );
 const restored = ref(false);
 const base = ref<Draft>(clone(party.Draft));
@@ -403,16 +405,16 @@ function discardRevision() {
   base.value = clone(props.e.Draft);
   d.value = clone(props.e.Draft);
 }
-function submit(action: string, text = "") {
+function submit(action: string, text = "", snapshot: Draft = d.value) {
   if (pendingFees.value) {
     fees.value = true;
     return;
   }
-  if (!conflict.value)
+  if (!conflict.value && sameDraft(snapshot, d.value))
     emit(
       "send",
       action,
-      { Draft: d.value, Text: text },
+      { Draft: snapshot, Text: text },
       settling && action === "publish" ? discardRevision : undefined,
     );
 }
@@ -707,6 +709,7 @@ function submit(action: string, text = "") {
         v-if="fees"
         v-model:reason="reason"
         v-model:invalid-fees="invalidFees"
+        :sync-error="error"
         :e="e"
         :d="d"
         :editing="editing"
@@ -714,7 +717,10 @@ function submit(action: string, text = "") {
         @save="submit('draft')"
         @back="fees = false"
         @sync="emit('sync')"
-        @publish="submit('publish', $event)"
+        @publish="
+          (reason: string, snapshot: Draft) =>
+            submit('publish', reason, snapshot)
+        "
       />
     </div>
   </template>
