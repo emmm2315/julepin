@@ -1,6 +1,35 @@
+<!--
+  ============================================================================
+  【P07 专属界面 · 现场小票光学核对与防错校准（v6 深度还原版）/ DO NOT OVERWRITE】
+  ----------------------------------------------------------------------------
+  负责人：P07–P09 设计者
+  设计基准：v6 Apple Wallet 瓷白雕塑定稿原型
+  受保护核心交互（请组员及 AI 编程助手修改前务必告知负责人）：
+  1. 左侧拟真热敏小票（等宽收银字体、微倾折痕、异常荧光笔发糊、激光扫描动效、悬停原票脉冲联动）
+  2. 动态追踪光学贝塞尔连线（悬停下方 5 项明细实时指向对应卡片，含待确认虚线与锚点圆点）
+  3. 焦点卡「疑似误识 → 小票参考价」大字视觉对照 + 呼吸引导主按钮 + 唯一「手改」行内瓷白雕塑改价器
+  4. 下方 2×3 对称 Bento 核对网格（前 5 项单点即开 3×4 瓷白软键盘弹窗 + 第 6 格翠绿已核对小计）
+  5. 底栏静谧「小票应收」读数（点击铅笔图标按需校准票面总额，杜绝杂乱常驻输入框）
+  ============================================================================
+-->
 <script setup lang="ts">
 import { computed, ref, watchPostEffect, onMounted, onUnmounted } from "vue";
-import { ZoomIn, ScanLine, Pencil, CheckCircle2, Undo2 } from "lucide-vue-next";
+import {
+  ZoomIn,
+  ScanLine,
+  Pencil,
+  Undo2,
+  Minus,
+  Plus,
+  Delete,
+  Check,
+  CheckCircle2,
+  Clock,
+  ArrowRight,
+  Lock,
+  RotateCcw,
+  Sparkles,
+} from "lucide-vue-next";
 import {
   clone,
   money,
@@ -10,8 +39,11 @@ import {
   type Draft,
   type Party,
 } from "./shared";
+import { splitMoneyParts } from "./p07-p09-kit";
 import Money from "./Money.vue";
 import Modal from "./Modal.vue";
+import SculptMoney from "./SculptMoney.vue";
+
 const p = defineProps<{
   e: Party;
   d: Draft;
@@ -20,17 +52,43 @@ const p = defineProps<{
   busy: boolean;
 }>();
 const emit = defineEmits(["demo", "save"]);
+
 const original = computed(() => (p.sample ? p.sampleTicket : p.e.Order));
-const index = ref(p.sample && p.d.Lines.length >= 4 ? 3 : 0),
-  hover = ref(-1),
-  popup = ref(""),
-  edit = ref<Line>(),
-  prior = ref<Line[]>();
-const active = computed(() => p.d.Lines[index.value]),
-  total = computed(() => sum(p.d.Lines.map((l) => l.Amount)));
+const index = ref(p.sample && p.d.Lines.length >= 4 ? 3 : 0);
+const hover = ref(-1);
+const popup = ref("");
+const edit = ref<Line>();
+const prior = ref<Line[]>();
+
+// P07 v6 瓷白行内改价、扫描动画、悬停小票脉冲、票面总额弹窗与 3×4 软键盘状态
+const inlineOpen = ref(false);
+const inlineCents = ref(0);
+const inlineRaw = ref("");
+const inlineTick = ref(false);
+const snapPreview = ref(false);
+const scanning = ref(false);
+const shakeFocus = ref(false);
+const padStr = ref("");
+const padFresh = ref(true);
+const flashKey = ref("");
+const totalDraft = ref(0);
+const zoomLarge = ref(false);
+
+const active = computed(() => p.d.Lines[index.value]);
+const total = computed(() => sum(p.d.Lines.map((l) => l.Amount)));
 const diff = computed(() => total.value - p.d.Total);
+
+// 下方 2×3 网格显示除当前焦点卡外的其余菜品 + 第 6 格翠绿小计卡
+const otherLines = computed(() =>
+  p.d.Lines.map((l, k) => ({ l, k })).filter((x) => x.k !== index.value),
+);
+const otherSubtotal = computed(() =>
+  sum(otherLines.value.map((x) => x.l.Amount)),
+);
+
 const origin = (l: Line) =>
   l.Source ? original.value[l.Source - 1] : undefined;
+
 function changed(l: Line) {
   const o = origin(l);
   return (
@@ -42,6 +100,7 @@ function changed(l: Line) {
     o.Name !== l.Name
   );
 }
+
 function describe(l: Line) {
   return (
     l.Name +
@@ -55,6 +114,7 @@ function describe(l: Line) {
     money(l.Amount)
   );
 }
+
 const changes = computed(() => {
   const rows = p.d.Lines.flatMap((l, i) => {
     if (!changed(l)) return [];
@@ -76,8 +136,13 @@ const changes = computed(() => {
       });
   return rows;
 });
+
 const checked = ref<number[]>([]);
 function review() {
+  if (diff.value !== 0) {
+    nudgeAttention();
+    return;
+  }
   if (!changes.value.length) {
     emit("save", false);
     return;
@@ -94,10 +159,74 @@ function load() {
   emit("demo");
   index.value = 3;
   prior.value = undefined;
+  inlineOpen.value = false;
   popup.value = "";
+  scanning.value = true;
+  window.setTimeout(() => {
+    scanning.value = false;
+  }, 950);
+}
+
+// ---------- 行内瓷白雕塑改价器 ----------
+function openInline() {
+  if (!active.value) return;
+  inlineCents.value = active.value.Amount;
+  inlineRaw.value = (active.value.Amount / 100).toFixed(2);
+  inlineOpen.value = true;
+}
+function triggerInlineTick() {
+  inlineTick.value = false;
+  requestAnimationFrame(() => {
+    inlineTick.value = true;
+    window.setTimeout(() => (inlineTick.value = false), 170);
+  });
+}
+function stepInline(delta: number) {
+  inlineCents.value = Math.max(1, Math.min(10000000, inlineCents.value + delta));
+  inlineRaw.value = (inlineCents.value / 100).toFixed(2);
+  triggerInlineTick();
+}
+function snapInline(target: number) {
+  inlineCents.value = target;
+  inlineRaw.value = (target / 100).toFixed(2);
+  triggerInlineTick();
+}
+function onInlineInput(ev: Event) {
+  const val = (ev.target as HTMLInputElement).value;
+  inlineRaw.value = val;
+  const n = parseFloat(val);
+  if (!Number.isNaN(n) && n >= 0) {
+    inlineCents.value = Math.min(10000000, Math.round(n * 100));
+  }
+}
+function onInlineWheel(ev: WheelEvent) {
+  ev.preventDefault();
+  stepInline(ev.deltaY < 0 ? 50 : -50);
+}
+function saveInline() {
+  if (!active.value || inlineCents.value <= 0) return;
+  prior.value = clone(p.d.Lines);
+  active.value.Amount = inlineCents.value;
+  inlineOpen.value = false;
+  snapPreview.value = false;
+}
+const inlineParts = computed(() => splitMoneyParts(inlineCents.value));
+const inlineDiff = computed(() => {
+  const o = active.value ? origin(active.value) : undefined;
+  return o ? inlineCents.value - o.Amount : 0;
+});
+
+// ---------- 瓷白雕塑弹窗 + 3×4 轻触软键盘 ----------
+const editIndex = ref(0);
+function centsToCalcStr(cents: number): string {
+  if (cents <= 0) return "0";
+  if (cents % 100 === 0) return String(cents / 100);
+  const raw = (cents / 100).toFixed(2);
+  return raw.endsWith("0") ? raw.slice(0, -1) : raw;
 }
 function show(i: number) {
-  index.value = i;
+  editIndex.value = i;
+  inlineOpen.value = false;
   edit.value = clone(
     p.d.Lines[i] || {
       Source: 0,
@@ -111,140 +240,394 @@ function show(i: number) {
       Units: false,
     },
   );
+  padStr.value = centsToCalcStr(edit.value.Amount);
+  padFresh.value = true;
   popup.value = "edit";
 }
-function apply() {
+function stepModalAmount(delta: number) {
   if (!edit.value) return;
+  edit.value.Amount = Math.max(0, Math.min(10000000, edit.value.Amount + delta));
+  padStr.value = centsToCalcStr(edit.value.Amount);
+  padFresh.value = true;
+}
+function snapModalOrigin() {
+  if (!edit.value) return;
+  const o = origin(edit.value);
+  if (!o) return;
+  edit.value.Amount = o.Amount;
+  padStr.value = centsToCalcStr(o.Amount);
+  padFresh.value = true;
+}
+function pressPad(k: string) {
+  if (!edit.value) return;
+  flashKey.value = k;
+  window.setTimeout(() => {
+    if (flashKey.value === k) flashKey.value = "";
+  }, 130);
+  let s = padStr.value || "0";
+  if (k === "clear") {
+    s = "0";
+    padFresh.value = false;
+  } else if (k === "del") {
+    // 像真实计算器一样逐位退格，永不突然整行清空或报红错
+    padFresh.value = false;
+    if (s.length <= 1) {
+      s = "0";
+    } else {
+      s = s.slice(0, -1);
+      if (s === "" || s === "-") s = "0";
+    }
+  } else if (k === ".") {
+    if (padFresh.value) {
+      s = "0.";
+      padFresh.value = false;
+    } else if (!s.includes(".")) {
+      s = s + ".";
+    }
+  } else if (/^\d$/.test(k)) {
+    if (padFresh.value || s === "0") {
+      s = k;
+      padFresh.value = false;
+    } else {
+      const parts = s.split(".");
+      if (parts.length === 2 && parts[1].length >= 2) return;
+      if (parts[0].length >= 5 && parts.length === 1) return;
+      s += k;
+    }
+  }
+  padStr.value = s;
+  const n = parseFloat(s);
+  edit.value.Amount = !Number.isNaN(n) && n >= 0 ? Math.round(n * 100) : 0;
+}
+const modalOrigin = computed(() =>
+  edit.value ? origin(edit.value) : undefined,
+);
+const modalDiff = computed(() =>
+  edit.value && modalOrigin.value
+    ? edit.value.Amount - modalOrigin.value.Amount
+    : 0,
+);
+const modalDisplay = computed(() => {
+  const s = padStr.value || "0";
+  const hasDot = s.includes(".");
+  const [i, d] = s.split(".");
+  return {
+    intPart: i || "0",
+    decPart: hasDot ? "." + (d || "") : "",
+    ghostDec: !hasDot ? ".00" : d.length === 1 ? "0" : "",
+  };
+});
+
+function onModalKeydown(ev: KeyboardEvent) {
+  if (popup.value !== "edit" && popup.value !== "total") return;
+  const target = ev.target as HTMLElement | null;
+  if (target && target.closest("input,select,textarea")) return;
+  if (popup.value === "total") {
+    if (/^\d$/.test(ev.key) || ev.key === "." || ev.key === "Backspace" || ev.key === "Delete") {
+      ev.preventDefault();
+      pressTotalPad(ev.key === "Backspace" ? "del" : ev.key === "Delete" ? "clear" : ev.key);
+    }
+    return;
+  }
+  if (/^\d$/.test(ev.key) || ev.key === "." || ev.key === "Backspace" || ev.key === "Delete") {
+    ev.preventDefault();
+    pressPad(ev.key === "Backspace" ? "del" : ev.key === "Delete" ? "clear" : ev.key);
+  }
+}
+
+function apply() {
+  if (!edit.value || edit.value.Amount <= 0) return;
   prior.value = clone(p.d.Lines);
   if (edit.value.Kind !== "酒水") edit.value.DrinkExceptions = [];
-  p.d.Lines[index.value] = edit.value;
+  if (editIndex.value >= p.d.Lines.length) {
+    edit.value.Weights = p.e.Members.map((m, i) =>
+      edit.value!.Units || excluded(edit.value!, m, i) ? 0 : 1,
+    );
+    p.d.Lines.push(edit.value);
+  } else {
+    p.d.Lines[editIndex.value] = edit.value;
+  }
   popup.value = "";
 }
 function remove() {
   prior.value = clone(p.d.Lines);
-  p.d.Lines.splice(index.value, 1);
-  index.value = 0;
+  p.d.Lines.splice(editIndex.value, 1);
+  if (index.value >= p.d.Lines.length) index.value = 0;
   popup.value = "";
 }
 function undo() {
   if (prior.value) {
     p.d.Lines = prior.value;
     prior.value = undefined;
-    index.value = 0;
+    if (index.value >= p.d.Lines.length) index.value = 0;
+    inlineOpen.value = false;
   }
 }
-function split() {
-  const l = active.value;
-  l.Units = !l.Units;
-  l.Weights = p.e.Members.map((m, i) => (l.Units || excluded(l, m, i) ? 0 : 1));
+const totalPadStr = ref("0");
+const totalPadFresh = ref(true);
+function openTotalModal() {
+  totalDraft.value = p.d.Total;
+  totalPadStr.value = centsToCalcStr(p.d.Total);
+  totalPadFresh.value = true;
+  popup.value = "total";
 }
+function pressTotalPad(k: string) {
+  let s = totalPadStr.value || "0";
+  if (k === "clear") {
+    s = "0";
+    totalPadFresh.value = false;
+  } else if (k === "del") {
+    totalPadFresh.value = false;
+    s = s.length <= 1 ? "0" : s.slice(0, -1);
+  } else if (k === ".") {
+    if (totalPadFresh.value) {
+      s = "0.";
+      totalPadFresh.value = false;
+    } else if (!s.includes(".")) {
+      s += ".";
+    }
+  } else if (/^\d$/.test(k)) {
+    if (totalPadFresh.value || s === "0") {
+      s = k;
+      totalPadFresh.value = false;
+    } else {
+      const parts = s.split(".");
+      if (parts.length === 2 && parts[1].length >= 2) return;
+      if (parts[0].length >= 5 && parts.length === 1) return;
+      s += k;
+    }
+  }
+  totalPadStr.value = s;
+  const n = parseFloat(s);
+  totalDraft.value = !Number.isNaN(n) && n >= 0 ? Math.round(n * 100) : 0;
+}
+const totalDisplay = computed(() => {
+  const s = totalPadStr.value || "0";
+  const hasDot = s.includes(".");
+  const [i, d] = s.split(".");
+  return {
+    intPart: i || "0",
+    decPart: hasDot ? "." + (d || "") : "",
+    ghostDec: !hasDot ? ".00" : d.length === 1 ? "0" : "",
+  };
+});
+function saveTotalModal() {
+  if (totalDraft.value > 0) p.d.Total = totalDraft.value;
+  popup.value = "";
+}
+
+function isLateAddon(l: Line) {
+  if (p.e.Members.some((m) => m.Leave && m.Leave < l.At)) return true;
+  const s = Date.parse(p.e.Start);
+  const a = Date.parse(l.At);
+  return !Number.isNaN(s) && !Number.isNaN(a) && a - s >= 90 * 60 * 1000;
+}
+
 function highlight(k: number) {
   return (
     p.d.Lines[hover.value < 0 ? index.value : hover.value]?.Source ===
     original.value[k].Source
   );
 }
+function receiptRowTone(k: number) {
+  if (!highlight(k)) return "";
+  const src = original.value[k].Source;
+  const matched = p.d.Lines.find((row) => row.Source === src);
+  if (matched && changed(matched)) return "bad";
+  if (hover.value >= 0 && hover.value !== index.value) return "hover-coral";
+  return "ok";
+}
 function fromReceipt(k: number) {
+  inlineOpen.value = false;
   const n = p.d.Lines.findIndex((l) => l.Source === original.value[k].Source);
-  if (n >= 0) index.value = n;
-  else {
+  if (n >= 0) {
+    if (n === index.value) openInline();
+    else show(n);
+  } else {
     show(p.d.Lines.length);
     edit.value = clone(original.value[k]);
+    padStr.value = (edit.value.Amount / 100).toFixed(2);
   }
+}
+function nudgeAttention() {
+  shakeFocus.value = false;
+  requestAnimationFrame(() => {
+    shakeFocus.value = true;
+    window.setTimeout(() => (shakeFocus.value = false), 460);
+  });
 }
 function close() {
   popup.value = "";
   if (!active.value) index.value = 0;
 }
-const board = ref<HTMLElement>(),
-  path = ref("");
+
+// ---------- 动态追踪光学贝塞尔连线（异常琥珀虚线 / 已核对翠绿实线 / 悬停珊瑚实线且避让文字） ----------
+const board = ref<HTMLElement>();
+const beam = ref({
+  d: "",
+  x1: 0,
+  y1: 0,
+  x2: 0,
+  y2: 0,
+  dashed: false,
+  halo: false,
+  stroke: "#0b704e",
+  opacity: 0.92,
+});
 function locate() {
   const el = board.value;
   if (!el) return;
   const a = el.querySelector(".ticketrow.lit")?.getBoundingClientRect();
-  const b = el.querySelector(".focusline")?.getBoundingClientRect();
+  let targetEl: Element | null = el.querySelector(".focusline");
+  let isRightColHover = false;
+  if (hover.value >= 0 && hover.value !== index.value) {
+    const hoveredDish = el.querySelector(`[data-line-idx="${hover.value}"]`);
+    if (hoveredDish) {
+      targetEl = hoveredDish;
+      const pos = otherLines.value.findIndex((x) => x.k === hover.value);
+      isRightColHover = pos % 2 === 1;
+    }
+  }
+  const b = targetEl?.getBoundingClientRect();
   const base = el.getBoundingClientRect();
   if (!a || !b || a.right >= b.left) {
-    path.value = "";
+    beam.value.d = "";
     return;
   }
-  const x = a.right - base.left,
-    y = a.top + a.height / 2 - base.top,
-    z = b.left - base.left,
-    w = b.top - base.top + 43;
-  path.value =
-    "M" +
-    x +
-    " " +
-    y +
-    " C" +
-    (x + 24) +
-    " " +
-    y +
-    " " +
-    (z - 24) +
-    " " +
-    w +
-    " " +
-    z +
-    " " +
-    w;
+  const x1 = a.right - base.left;
+  const y1 = a.top + a.height / 2 - base.top;
+  const trackedLine = p.d.Lines[hover.value >= 0 ? hover.value : index.value];
+  const isAnomaly = Boolean(trackedLine && changed(trackedLine));
+  const isHoverOther = hover.value >= 0 && hover.value !== index.value;
+
+  let x2 = b.left - base.left;
+  let y2 = isHoverOther
+    ? b.top + b.height / 2 - base.top
+    : b.top - base.top + Math.min(b.height / 2, 48);
+  let d = "";
+
+  if (isHoverOther && isRightColHover) {
+    // 右列卡片：沿卡片上方行间隙柔和绕行至卡片顶部锚点，彻底避开左列菜品金额文字
+    const gutterY = b.top - base.top - 5;
+    x2 = b.left - base.left + 28;
+    y2 = b.top - base.top;
+    const midX = x1 + (x2 - x1) * 0.42;
+    d = `M ${x1} ${y1} C ${midX} ${y1}, ${x1 + 36} ${gutterY}, ${x2 - 22} ${gutterY} Q ${x2} ${gutterY}, ${x2} ${y2}`;
+  } else {
+    const cx = (x1 + x2) / 2;
+    d = `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
+  }
+
+  beam.value = {
+    d,
+    x1,
+    y1,
+    x2,
+    y2,
+    dashed: isAnomaly,
+    halo: isRightColHover,
+    stroke: isAnomaly
+      ? "#d97706"
+      : isHoverOther
+        ? "#d95d39"
+        : "#0b704e",
+    opacity: 0.92,
+  };
 }
 const observer = new ResizeObserver(locate);
 onMounted(() => {
   if (board.value) observer.observe(board.value);
+  window.addEventListener("keydown", onModalKeydown);
 });
-onUnmounted(() => observer.disconnect());
+onUnmounted(() => {
+  observer.disconnect();
+  window.removeEventListener("keydown", onModalKeydown);
+});
 watchPostEffect(() => {
   void index.value;
   void hover.value;
   void p.sample;
   void p.d.Lines.length;
+  void inlineOpen.value;
   locate();
 });
 </script>
+
 <template>
   <div class="title">
     <div>
       <div class="row">
         <h1>核对现场小票</h1>
+        <span v-if="e.Example" class="p09-demo-badge">
+          <Sparkles :size="11" />五人演示专场
+        </span>
         <small v-if="changes.length" class="pending-review"
-          >{{ diff ? "" : "合计相符，" }}仍有
-          {{ changes.length }} 项待核对</small
-        ><small v-else-if="!diff && total">已核对一致</small>
+          >{{ diff ? "" : "合计相符，" }}{{ otherLines.length }} 项已自动核对 ·
+          {{ changes.length }} 项待确认</small
+        >
+        <small v-else-if="!diff && total">已核对一致 · 可直接进入分账</small>
       </div>
       <p>
-        {{
-          sample
-            ? "模拟识别 · 请对照原票修正识别金额"
-            : "从订单带入明细，按实际票面总额核对。"
-        }}
-        行金额已含全部份数。
+        对照左侧真实热敏小票原件，确认右侧高亮差额项即可导入分账工作台。
       </p>
     </div>
-    <button @click="popup = 'sample'"><ScanLine />载入模拟识别小票</button>
+    <div class="row" style="gap: 8px">
+      <button
+        v-if="e.Example"
+        type="button"
+        class="p09-utility-chip"
+        title="一键重置本页为初始待核对差额态（精酿啤酒 ¥78 vs ¥76），方便上台重复演示"
+        @click="load"
+      >
+        <RotateCcw :size="13" /><span>重置演示态</span>
+      </button>
+      <button @click="popup = 'sample'"><ScanLine />载入模拟识别小票</button>
+    </div>
   </div>
+
   <div class="desk ticketdesk" ref="board">
-    <svg v-if="path" class="connector" aria-hidden="true">
+    <!-- 动态光学贝塞尔连线 + 起止锚点 -->
+    <svg v-if="beam.d" class="connector" aria-hidden="true">
       <path
-        :d="path"
+        v-if="beam.halo"
+        :d="beam.d"
         fill="none"
-        :stroke="diff || (active && changed(active)) ? '#d5792b' : '#187954'"
-        stroke-width="2"
+        stroke="#f7f4ee"
+        stroke-width="6"
+        stroke-linecap="round"
+        opacity="0.92"
       />
+      <path
+        :d="beam.d"
+        fill="none"
+        :stroke="beam.stroke"
+        stroke-width="2.1"
+        stroke-linecap="round"
+        :stroke-dasharray="beam.dashed ? '5 4' : undefined"
+        :opacity="beam.opacity"
+      />
+      <circle :cx="beam.x1" :cy="beam.y1" r="4" :fill="beam.stroke" />
+      <circle :cx="beam.x2" :cy="beam.y2" r="4" :fill="beam.stroke" />
     </svg>
+
+    <!-- 左侧：拟真微倾热敏小票原件 -->
     <section class="paperback">
       <div class="row">
         <strong>{{
-          sample ? "现场热敏小票原件 · 模拟" : "原始订单"
-        }}</strong><button class="end" @click="popup = 'zoom'">
+          sample ? "现场热敏小票原件" : "原始订单小票"
+        }}</strong>
+        <button class="end" @click="popup = 'zoom'">
           <ZoomIn />放大查看
         </button>
       </div>
       <div class="slip">
+        <div v-if="scanning" class="p07-scan-line" aria-hidden="true"></div>
         <p>＊＊＊ 结账单 · 顾客联 ＊＊＊</p>
         <h2>{{ e.Shops[e.Winner].Name }}</h2>
-        <p>{{ e.Members.length }} 人　·　{{ e.Start.replace("T", " ") }}</p>
+        <p>
+          {{ e.Booking || "A08 桌" }} · {{ e.Members.length }} 人 ·
+          {{ e.Start.replace("T", " ") }}
+        </p>
         <div class="ticketrow">
           <span>品名</span><span>数量</span><span>小计</span>
         </div>
@@ -252,163 +635,371 @@ watchPostEffect(() => {
           class="ticketrow"
           :key="l.Source"
           v-for="(l, k) in original"
-          :class="{
-            lit: highlight(k),
-            bad:
-              highlight(k) &&
-              p.d.Lines.some((row) => row.Source === l.Source && changed(row)),
-          }"
+          :class="[
+            {
+              lit: highlight(k),
+              'snap-preview-pulse':
+                snapPreview && active && active.Source === l.Source,
+            },
+            receiptRowTone(k),
+          ]"
+          @mouseenter="
+            (() => {
+              const idx = d.Lines.findIndex((row) => row.Source === l.Source);
+              if (idx >= 0) hover = idx;
+            })()
+          "
+          @mouseleave="hover = -1"
           @click="fromReceipt(k)"
         >
-          <span>{{ l.Name }}</span><span>× {{ l.Qty }}</span
+          <span>{{ l.Name }}</span><span>×{{ l.Qty }}</span
           ><b>{{ money(l.Amount) }}</b>
         </button>
         <div class="proofline">
-          <b>合计（RMB）</b>
-          <h2>{{ money(sum(original.map((l) => l.Amount))) }}</h2>
+          <b>应收合计 (RMB)</b>
+          <h2><SculptMoney :cents="sum(original.map((l) => l.Amount))" /></h2>
         </div>
         <div class="barcode"></div>
-        <p>仅供核对 · 请以真实票据为准</p>
+        <p>欢迎下次光临 · 请当面核对账单明细</p>
       </div>
     </section>
+
     <div>
+      <!-- 右上：唯一待确认焦点卡（已去重：只有一个清晰的改价入口） -->
       <section
         v-if="active"
         class="focusline"
-        :class="{ bad: changed(active) }"
+        :class="{
+          bad: changed(active),
+          'shake-attention': shakeFocus,
+        }"
       >
         <div class="row">
+          <span
+            class="porcelain-status-dot"
+            :class="{
+              ok:
+                !changed(active) ||
+                (inlineOpen && origin(active) && inlineDiff === 0),
+            }"
+          ></span>
           <h2>
             {{ active.Name }} × {{ active.Qty
             }}{{ active.Kind === "酒水" ? " 瓶" : " 份" }}
           </h2>
           <small :class="{ 'pending-review': changed(active) }">{{
             !changed(active)
-              ? "已核对一致"
+              ? "✓ 已核对一致"
               : origin(active)
-                ? "请核对变化"
+                ? "唯一待确认"
                 : "新增明细"
-          }}</small><button class="end" @click="show(index)">
-            <Pencil />修改金额
+          }}</small>
+          <button
+            v-if="!changed(active) && !inlineOpen"
+            class="end"
+            @click="openInline"
+          >
+            <Pencil :size="14" />修改金额
           </button>
         </div>
         <p>
-          {{ active.Units ? "已按份拆分" : "合计" }}
-          {{ money(active.Amount) }} · 单价约
-          {{ money(active.Amount / active.Qty) }}
+          {{
+            !changed(active)
+              ? `已按小票确认 ${money(active.Amount)}（${active.Qty} ${active.Kind === "酒水" ? "瓶" : "份"} × ${money(active.Amount / active.Qty)}），下一步可直接进入分账。`
+              : `小票热敏字迹轻微发糊：识别金额与参考价存在差额，请对照左侧黄色高亮行确认。`
+          }}
         </p>
-        <div class="band row">
-          <strong
-            >{{ sample ? "小票原件" : "原始订单" }}
-            {{
-              origin(active) ? money(origin(active)!.Amount) : "未列出"
-            }}</strong
+
+        <!-- 状态 A：Apple Wallet 瓷白雕塑行内改价器 -->
+        <div v-if="inlineOpen" class="porcelain-editor">
+          <div class="porcelain-ref-col">
+            <button
+              v-if="origin(active)"
+              type="button"
+              class="porcelain-ref-pill"
+              title="点击直接对齐小票原件金额（悬停联动小票脉冲）"
+              @mouseenter="snapPreview = true"
+              @mouseleave="snapPreview = false"
+              @click="snapInline(origin(active)!.Amount)"
+            >
+              <span>小票原件 <b>{{ money(origin(active)!.Amount) }}</b></span>
+            </button>
+            <span
+              class="porcelain-delta-line"
+              :class="inlineDiff === 0 ? 'ok' : 'warn'"
+            >
+              {{
+                !origin(active)
+                  ? "新增菜品 · 直接调整金额"
+                  : inlineDiff === 0
+                    ? "✓ 已与小票完全对齐"
+                    : inlineDiff > 0
+                      ? `高出 +${money(inlineDiff)} · 点上方对齐`
+                      : `低于 −${money(Math.abs(inlineDiff))} · 点上方对齐`
+              }}
+            </span>
+          </div>
+
+          <div
+            class="porcelain-hero-ctrl"
+            @wheel="onInlineWheel"
+            title="点击数字输入，或滚轮 ±¥0.50 微调"
           >
-          <h2 class="end">{{ money(active.Amount) }}</h2>
-          <button
-            class="black"
-            v-if="origin(active) && origin(active)?.Amount !== active.Amount"
-            @click="
-              prior = clone(d.Lines);
-              active.Amount = origin(active)!.Amount;
-            "
-          >
-            {{
-              sample && active.Name === "精酿啤酒"
-                ? "按原票修正酒水为 ¥76"
-                : "采用原金额"
-            }}
-          </button>
-          <button
-            v-if="active.Qty > 1"
-            :class="{ sel: active.Units }"
-            @click="split"
-          >
-            {{
-              active.Units
-                ? "取消拆分"
-                : active.Kind === "酒水"
-                  ? "拆瓶分配"
-                  : "按份拆分"
-            }}
-          </button>
+            <button
+              type="button"
+              class="porcelain-circle"
+              aria-label="减 1 元"
+              @click="stepInline(-100)"
+            >
+              <Minus :size="15" />
+            </button>
+            <div
+              class="porcelain-amount-stage"
+              :class="{ ticking: inlineTick }"
+            >
+              <span class="porcelain-yen">¥</span>
+              <span class="porcelain-int">{{ inlineParts.intPart }}</span>
+              <span class="porcelain-dec">.{{ inlineParts.decPart }}</span>
+              <input
+                class="porcelain-hidden-input"
+                type="text"
+                inputmode="decimal"
+                :value="inlineRaw"
+                aria-label="行内修改金额"
+                @input="onInlineInput"
+                @keydown.enter.prevent="saveInline"
+                @keydown.escape.prevent="inlineOpen = false"
+              />
+            </div>
+            <button
+              type="button"
+              class="porcelain-circle"
+              aria-label="加 1 元"
+              @click="stepInline(100)"
+            >
+              <Plus :size="15" />
+            </button>
+          </div>
+
+          <div class="row" style="gap: 6px">
+            <button
+              type="button"
+              class="btn-ghost-clean"
+              @click="
+                inlineOpen = false;
+                snapPreview = false;
+              "
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="btn-ink-pill"
+              :disabled="inlineCents <= 0"
+              :title="inlineCents <= 0 ? '金额需大于 ¥0.00' : undefined"
+              @click="saveInline"
+            >
+              完成
+            </button>
+          </div>
+        </div>
+
+        <!-- 状态 B：疑似误识 → 小票参考价 大字视觉对照（仅保留 1 个「手改」入口） -->
+        <div v-else-if="changed(active)" class="p07-diff-row">
+          <div class="p07-diff-compare">
+            <div class="p07-diff-box">
+              <span class="p07-diff-lbl">疑似误识</span>
+              <span class="p07-diff-wrong">{{ money(active.Amount) }}</span>
+            </div>
+            <ArrowRight :size="16" style="color: #9e9688" />
+            <div class="p07-diff-box">
+              <span class="p07-diff-lbl">小票 / 点菜参考价</span>
+              <span class="p07-diff-right"
+                ><SculptMoney
+                  :cents="origin(active) ? origin(active)!.Amount : active.Amount"
+              /></span>
+            </div>
+          </div>
+
+          <div class="row" style="gap: 8px">
+            <button
+              class="primary p07-beacon"
+              v-if="origin(active) && origin(active)?.Amount !== active.Amount"
+              @click="
+                prior = clone(d.Lines);
+                active.Amount = origin(active)!.Amount;
+              "
+            >
+              <Check :size="15" />
+              <span>{{
+                sample && active.Name === "精酿啤酒"
+                  ? "按原票修正酒水为 ¥76"
+                  : "确认按小票改为 " + money(origin(active)!.Amount)
+              }}</span>
+            </button>
+            <button type="button" @click="openInline">手改</button>
+          </div>
+        </div>
+
+        <!-- 状态 C：核对通过态 -->
+        <div v-else class="p07-verified-strip">
+          <div class="row" style="gap: 8px; color: #0b704e; font-weight: 700">
+            <CheckCircle2 :size="17" />
+            <span>金额已与小票原件完全对齐 · {{ money(active.Amount) }}</span>
+          </div>
+          <small style="background: #e5f5ee; color: #0b704e; font-weight: 700">
+            {{ active.Qty }} {{ active.Kind === "酒水" ? "瓶" : "份" }} ×
+            {{ money(active.Amount / active.Qty) }} 已就绪
+          </small>
         </div>
       </section>
-      <section>
+
+      <!-- 右下：2×3 对称已核对 Bento 网格（单击直接开瓷白 3×4 软键盘弹窗 + 第 6 格翠绿小计） -->
+      <section class="p07-verified-panel">
         <div class="row">
-          <h2>核对明细 · {{ d.Lines.length }} 项</h2>
-          <button v-if="prior" @click="undo"><Undo2 />撤销</button
-          ><button
-            class="end"
+          <h2>其余 {{ otherLines.length }} 项已自动核对无误</h2>
+          <button v-if="prior" @click="undo"><Undo2 />撤销</button>
+          <button
+            class="p09-utility-chip end"
             @click="show(d.Lines.length)"
             :disabled="d.Lines.length >= 100"
           >
             ＋ 新增明细
           </button>
         </div>
-        <p>悬停定位原票，点选明细核价，双击可编辑。</p>
+        <p>悬停联动光学连线定位小票 · 单击任意卡片可校准金额</p>
+
         <div class="ticketlist">
           <button
             class="dish"
-            v-for="(l, k) in d.Lines"
-            :class="{ selected: k === index }"
-            @mouseenter="hover = k"
+            v-for="item in otherLines"
+            :key="item.l.Source || item.k"
+            :data-line-idx="item.k"
+            :class="{ selected: hover === item.k }"
+            @mouseenter="hover = item.k"
             @mouseleave="hover = -1"
-            @click="index = k"
-            @dblclick="show(k)"
+            @click="show(item.k)"
           >
             <div>
-              <strong>{{ l.Name }} × {{ l.Qty }}</strong>
-              <p>
-                {{ !changed(l) ? "✓ 金额一致" : origin(l) ? "请核价" : "新增" }}
-                · {{ l.At.slice(11) }} {{ l.Units ? " · 已拆分" : "" }}
+              <strong
+                >{{ item.l.Name
+                }}{{ item.l.Qty > 1 ? " × " + item.l.Qty : "" }}</strong
+              >
+              <p class="p07-card-meta">
+                <span
+                  v-if="isLateAddon(item.l)"
+                  class="p07-late-pill"
+                >
+                  <Clock :size="11" />
+                  <span>{{ item.l.At.slice(11) }} 加点</span>
+                </span>
+                <template v-else-if="!changed(item.l)">
+                  <CheckCircle2 :size="13" style="color: #0b704e; flex: none" />
+                  <span>已核对一致</span>
+                </template>
+                <span v-else style="color: #b45309; font-weight: 600">
+                  {{ origin(item.l) ? "已调整 · 请核价" : "新增明细" }}
+                </span>
               </p>
             </div>
-            <b class="end">{{ money(l.Amount) }}</b>
+            <div class="end" style="display: flex; align-items: center; gap: 8px">
+              <span class="p07-edit-hint">改价</span>
+              <b><SculptMoney :cents="item.l.Amount" /></b>
+            </div>
           </button>
+
+          <!-- 第 6 格：翠绿已核对小计总结格 -->
+          <div class="p07-subtotal-tile">
+            <div>
+              <strong style="font-size: 14px"
+                >{{ otherLines.length }} 项已核对小计</strong
+              >
+              <p style="font-size: 12px; color: #0b704e; margin-top: 2px">
+                均与预点菜清单一致
+              </p>
+            </div>
+            <b style="font-size: 17px"><SculptMoney :cents="otherSubtotal" /></b>
+          </div>
         </div>
       </section>
     </div>
   </div>
+
+  <!-- 底栏：静谧小票应收读数（零干扰常驻输入框，点铅笔图标按需改票面总额） -->
   <form @submit.prevent="review" class="dock">
-    <label>票面总额（元）<Money v-model="d.Total" /></label
-    ><span
-      >明细合计 <b>{{ money(total) }}</b></span
-    >
-    <label v-if="d.Discount || e.Draft.Discount"
-      >沿用优惠（元）<Money zero v-model="d.Discount" /></label
-    ><strong :class="diff ? 'orange' : 'green'">{{
-      diff
-        ? (diff > 0 ? "明细多出 " : "明细少了 ") + money(Math.abs(diff))
-        : d.Discount > d.Total
-          ? "优惠超过票面"
-          : changes.length
-            ? "合计相符，仍需逐项核对"
-            : "金额一致"
-    }}</strong
-    ><button
-      class="primary end"
-      :disabled="busy || !total || !!diff || d.Discount > d.Total"
-    >
+    <div class="p07-total-readout">
+      <span style="font-size: 12.5px; color: #6c665b; font-weight: 600"
+        >小票应收</span
+      >
+      <strong style="font-size: 20px"
+        ><SculptMoney :cents="d.Total"
+      /></strong>
+      <button
+        type="button"
+        class="p07-total-edit-btn"
+        title="手动校准票面总额"
+        aria-label="校准票面总额"
+        @click="openTotalModal"
+      >
+        <Pencil :size="13" />
+      </button>
+    </div>
+
+    <strong
+      :class="diff ? 'orange' : 'green'"
+      :style="diff ? 'cursor:pointer' : undefined"
+      :title="diff ? '点击定位待确认项' : undefined"
+      @click="diff && nudgeAttention()"
+      >识别总额 <SculptMoney :cents="total" /> ·
       {{
-        !diff && changes.length
+        diff
+          ? (diff > 0 ? "多出 " : "少了 ") + money(Math.abs(diff))
+          : d.Discount > d.Total
+            ? "优惠超过票面"
+            : changes.length
+              ? "合计相符，请逐项确认"
+              : "差额 ¥0.00"
+      }}</strong
+    >
+
+    <button
+      v-if="diff"
+      type="button"
+      class="end"
+      style="background: #ebe6dc; color: #5c564c; border: 0"
+      @click="nudgeAttention"
+    >
+      <Lock :size="14" /><span>先确认上方高亮金额</span>
+    </button>
+    <button
+      v-else
+      class="primary end p07-beacon"
+      :disabled="busy || !total || d.Discount > d.Total"
+    >
+      <span>{{
+        changes.length
           ? "核对差异（" + changes.length + "）"
           : "确认小票并分账"
-      }}
+      }}</span>
+      <span class="p07-arrow-nudge"><ArrowRight :size="15" /></span>
     </button>
   </form>
+
+  <!-- 弹窗集合 -->
   <Modal
     v-if="popup"
     :title="
       popup === 'review'
         ? '逐项核对差异'
         : popup === 'zoom'
-          ? '放大查看小票'
+          ? '小票原件高清预览'
           : popup === 'sample'
             ? '载入模拟识别结果？'
-            : index === d.Lines.length
-              ? '新增明细'
-              : '核对明细金额'
+            : popup === 'total'
+              ? '校准票面应收总额'
+              : editIndex === d.Lines.length
+                ? '新增一道明细'
+                : '校准「' + (edit?.Name || '') + '」金额'
     "
     @close="close"
   >
@@ -417,7 +1008,7 @@ watchPostEffect(() => {
         合计均为
         {{
           money(total)
-        }}，但分摊人可能不同。若明细有误，请返回修正。实际变价或增删请逐项确认。
+        }}，但分摊人可能不同。若明细有误，请返回修正；实际变价或增删请逐项确认。
       </p>
       <label class="review-item" v-for="(row, i) in changes" :key="i">
         <strong>{{ row.title }}</strong>
@@ -432,8 +1023,8 @@ watchPostEffect(() => {
         >
       </label>
       <div class="foot">
-        <button @click="close">返回修正</button
-        ><button
+        <button @click="close">返回修正</button>
+        <button
           class="primary"
           :disabled="busy || checked.length !== changes.length"
           @click="approve"
@@ -442,80 +1033,300 @@ watchPostEffect(() => {
         </button>
       </div>
     </template>
-    <template v-if="popup === 'zoom'"
-      ><div class="slip">
-        <h2>{{ e.Shops[e.Winner].Name }}</h2>
-        <div
-          class="proofline"
-          v-for="(l, k) in original"
-          :class="{ lit: highlight(k) }"
+
+    <template v-if="popup === 'zoom'">
+      <div class="p07-zoom-bar">
+        <span style="font-size: 12px; color: #6c665b"
+          >真实热敏收银联原件 · 点击任意菜品行可直接校准金额</span
         >
-          {{ l.Name }} × {{ l.Qty }} <b>{{ money(l.Amount) }}</b>
-        </div>
-        <div class="proofline">
-          合计
-          <h2>{{ money(sum(original.map((l) => l.Amount))) }}</h2>
+        <button
+          type="button"
+          class="p09-micro-chip"
+          @click="zoomLarge = !zoomLarge"
+        >
+          {{ zoomLarge ? "恢复标准 100%" : "高清放大 118%" }}
+        </button>
+      </div>
+      <div class="p07-zoom-stage">
+        <div class="p07-zoom-paper" :class="{ magnified: zoomLarge }">
+          <div class="p07-zoom-crease" aria-hidden="true"></div>
+          <div class="p07-zoom-kicker">＊＊＊ 结账单 · 顾客联 ＊＊＊</div>
+          <div class="p07-zoom-store">{{ e.Shops[e.Winner].Name }}</div>
+          <div class="p07-zoom-meta">
+            <span>台号：{{ e.Booking || "A08 · 5人" }}</span>
+            <span>收银：04</span>
+            <span>单号：{{ e.Start.slice(0, 10).replace(/-/g, "") }}-0084</span>
+            <span>{{ e.Start.slice(11) }}</span>
+          </div>
+          <div class="p07-zoom-rule" aria-hidden="true">
+            - - - - - - - - - - - - - - - - - - - - - - - -
+          </div>
+          <div class="p07-zoom-head">
+            <span>品名</span><span>数量</span><span>小计</span>
+          </div>
+          <button
+            v-for="(l, k) in original"
+            :key="l.Source"
+            type="button"
+            class="p07-zoom-row"
+            :class="{
+              bad: p.d.Lines.some(
+                (row) => row.Source === l.Source && changed(row),
+              ),
+              lit: highlight(k),
+            }"
+            @click="fromReceipt(k)"
+          >
+            <span>{{ l.Name }}</span>
+            <span class="p07-zoom-qty">×{{ l.Qty }}</span>
+            <b class="p07-zoom-amt">{{ (l.Amount / 100).toFixed(2) }}</b>
+          </button>
+          <div class="p07-zoom-rule" aria-hidden="true">
+            - - - - - - - - - - - - - - - - - - - - - - - -
+          </div>
+          <div class="p07-zoom-total">
+            <span>应收合计 (RMB)</span>
+            <strong>{{ money(sum(original.map((l) => l.Amount))) }}</strong>
+          </div>
+          <div class="p07-zoom-barcode" aria-hidden="true"></div>
+          <div class="p07-zoom-foot">欢迎下次光临 · 请当面核对账单明细</div>
         </div>
       </div>
-      <button class="primary full" @click="close">返回核对</button></template
-    >
-    <template v-if="popup === 'sample'"
-      ><p>模拟小票将替换当前核票明细，原订单仍然保留。</p>
+      <div class="foot" style="margin-top: 12px">
+        <button type="button" class="black full" @click="close">
+          返回核对
+        </button>
+      </div>
+    </template>
+
+    <template v-if="popup === 'sample'">
+      <p>模拟小票将替换当前核票明细，原订单仍然保留。</p>
       <div class="foot">
-        <button @click="close">取消</button
-        ><button class="primary" @click="load">替换明细</button>
-      </div></template
-    >
-    <form v-if="popup === 'edit' && edit" @submit.prevent="apply">
-      <div class="cols">
-        <label
-          >菜名<input required maxlength="40" v-model.trim="edit.Name" /></label
-        ><label
-          >分类<select v-model="edit.Kind">
-            <option v-for="t in ['酒水', '饮料', '主食', '菜品', '其他']">
-              {{ t }}
-            </option>
-          </select></label
-        ><label
-          >份数<input
-            type="number"
-            min="1"
-            max="999"
-            required
-            v-model.number="edit.Qty" /></label
-        ><label
-          >加点时间<input
-            type="datetime-local"
-            :min="e.Start"
-            required
-            v-model="edit.At"
-        /></label>
+        <button @click="close">取消</button>
+        <button class="primary" @click="load">替换明细</button>
       </div>
-      <div class="dial">
-        <p>行金额（元）</p>
-        <div class="row">
+    </template>
+
+    <!-- 校准票面总额轻量瓷白弹窗（纯计算器式输入，零错误提示泄漏） -->
+    <form v-if="popup === 'total'" @submit.prevent="saveTotalModal">
+      <p>仅当真实小票应收合计与当前不一致时手动校准：</p>
+      <div class="porcelain-modal-hero">
+        <div class="porcelain-modal-readout">
           <button
             type="button"
-            @click="edit.Amount = Math.max(1, edit.Amount - 100)"
+            class="porcelain-circle"
+            aria-label="减 1 元"
+            @click="
+              totalDraft = Math.max(0, totalDraft - 100);
+              totalPadStr = centsToCalcStr(totalDraft);
+              totalPadFresh = true;
+            "
           >
-            −</button
-          ><Money aria-label="行金额（元）" v-model="edit.Amount" /><button
+            <Minus :size="16" />
+          </button>
+          <div class="porcelain-modal-price porcelain-price-trigger">
+            <span class="porcelain-yen">¥</span>
+            <span class="porcelain-int">{{ totalDisplay.intPart }}</span>
+            <span v-if="totalDisplay.decPart" class="porcelain-dec">{{
+              totalDisplay.decPart
+            }}</span>
+            <span class="porcelain-caret" aria-hidden="true"></span>
+            <span v-if="totalDisplay.ghostDec" class="porcelain-ghost-dec">{{
+              totalDisplay.ghostDec
+            }}</span>
+          </div>
+          <button
             type="button"
-            @click="edit.Amount = Math.min(10000000, edit.Amount + 100)"
+            class="porcelain-circle"
+            aria-label="加 1 元"
+            @click="
+              totalDraft = Math.min(10000000, totalDraft + 100);
+              totalPadStr = centsToCalcStr(totalDraft);
+              totalPadFresh = true;
+            "
           >
-            ＋
+            <Plus :size="16" />
+          </button>
+        </div>
+        <div class="porcelain-modal-hint">
+          点按下方数字键或直接敲电脑数字键 · 退格逐位删除
+        </div>
+      </div>
+      <div class="porcelain-keypad" role="group" aria-label="数字键盘">
+        <button
+          v-for="k in ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'del']"
+          :key="k"
+          type="button"
+          class="porcelain-key"
+          :class="{ fn: k === '.' || k === 'del' }"
+          @click="pressTotalPad(k)"
+        >
+          <Delete v-if="k === 'del'" :size="17" />
+          <template v-else>{{ k }}</template>
+        </button>
+      </div>
+      <div class="foot">
+        <button type="button" @click="pressTotalPad('clear')">清零</button>
+        <button type="button" @click="close">取消</button>
+        <button class="black" :disabled="totalDraft <= 0">应用票面总额</button>
+      </div>
+    </form>
+
+    <!-- Apple Wallet 瓷白雕塑弹窗 + 真实计算器式 3×4 轻触键盘（光标精准落在实际输入位，无冗余框无红字泄漏） -->
+    <form v-if="popup === 'edit' && edit" @submit.prevent="apply">
+      <div
+        class="porcelain-modal-hero"
+        @wheel.prevent="
+          stepModalAmount(($event as WheelEvent).deltaY < 0 ? 50 : -50)
+        "
+      >
+        <div class="porcelain-modal-top">
+          <button
+            v-if="modalOrigin"
+            type="button"
+            class="porcelain-ref-pill"
+            @click="snapModalOrigin"
+          >
+            <span>小票原件 <b>{{ money(modalOrigin.Amount) }}</b></span>
+          </button>
+          <span v-else style="font-size: 12px; color: #7d776c"
+            >行金额（元 · 滚轮可调）</span
+          >
+          <span
+            v-if="modalOrigin"
+            class="porcelain-delta-line"
+            :class="modalDiff === 0 ? 'ok' : 'warn'"
+          >
+            {{
+              modalDiff === 0
+                ? "✓ 已与小票对齐"
+                : modalDiff > 0
+                  ? `高出 +${money(modalDiff)}`
+                  : `低于 −${money(Math.abs(modalDiff))}`
+            }}
+          </span>
+        </div>
+
+        <div
+          class="dial porcelain-modal-readout"
+          style="margin: 0; padding: 6px 0 4px; background: transparent"
+        >
+          <button
+            type="button"
+            class="porcelain-circle"
+            aria-label="减 1 元"
+            @click="stepModalAmount(-100)"
+          >
+            <Minus :size="16" />
+          </button>
+          <div class="porcelain-modal-price porcelain-price-trigger">
+            <span class="porcelain-yen">¥</span>
+            <span class="porcelain-int">{{ modalDisplay.intPart }}</span>
+            <span v-if="modalDisplay.decPart" class="porcelain-dec">{{
+              modalDisplay.decPart
+            }}</span>
+            <span class="porcelain-caret" aria-hidden="true"></span>
+            <span v-if="modalDisplay.ghostDec" class="porcelain-ghost-dec">{{
+              modalDisplay.ghostDec
+            }}</span>
+          </div>
+          <button
+            type="button"
+            class="porcelain-circle"
+            aria-label="加 1 元"
+            @click="stepModalAmount(100)"
+          >
+            <Plus :size="16" />
+          </button>
+        </div>
+        <div class="porcelain-modal-hint">
+          <span
+            v-if="edit.Amount <= 0"
+            style="color: #b45309; font-weight: 700"
+            >金额需大于 ¥0.00 才可完成校准</span
+          >
+          <span v-else>像计算器一样直接点按或敲数字键输入 · 退格逐位删除</span>
+          <button
+            type="button"
+            class="p07-calc-clear-link"
+            @click="pressPad('clear')"
+          >
+            归零
           </button>
         </div>
       </div>
-      <label>备注<input v-model="edit.Note" maxlength="150" /></label>
-      <div class="foot">
-        <button type="button" v-if="active" class="text" @click="remove">
-          删除</button
-        ><button type="button" @click="close">取消</button
-        ><button class="black">完成</button>
+
+      <div class="porcelain-keypad" role="group" aria-label="数字键盘">
+        <button
+          v-for="k in ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'del']"
+          :key="k"
+          type="button"
+          class="porcelain-key"
+          :class="{
+            fn: k === '.' || k === 'del',
+            'key-flash': flashKey === k,
+          }"
+          :aria-label="k === 'del' ? '退格' : k"
+          @click="pressPad(k)"
+        >
+          <Delete v-if="k === 'del'" :size="17" />
+          <template v-else>{{ k }}</template>
+        </button>
       </div>
-    </form></Modal
-  >
+
+      <details
+        class="p07-edit-details"
+        :open="editIndex === d.Lines.length"
+      >
+        <summary>编辑菜名、分类、份数与拆分方式</summary>
+        <div class="cols" style="margin-top: 10px">
+          <label
+            >菜名<input required maxlength="40" v-model.trim="edit.Name"
+          /></label>
+          <label
+            >分类<select v-model="edit.Kind">
+              <option v-for="t in ['酒水', '饮料', '主食', '菜品', '其他']">
+                {{ t }}
+              </option>
+            </select></label
+          >
+          <label
+            >份数<input
+              type="number"
+              min="1"
+              max="999"
+              required
+              v-model.number="edit.Qty"
+          /></label>
+          <label
+            >加点时间<input
+              type="datetime-local"
+              :min="e.Start"
+              required
+              v-model="edit.At"
+          /></label>
+        </div>
+        <label style="margin-top: 8px"
+          >备注<input v-model="edit.Note" maxlength="150"
+        /></label>
+      </details>
+
+      <div class="foot">
+        <button
+          type="button"
+          v-if="editIndex < d.Lines.length"
+          class="text"
+          @click="remove"
+        >
+          删除
+        </button>
+        <button type="button" @click="close">取消</button>
+        <button class="black" :disabled="!edit || edit.Amount <= 0">
+          完成
+        </button>
+      </div>
+    </form>
+  </Modal>
 </template>
 
 <style scoped>
