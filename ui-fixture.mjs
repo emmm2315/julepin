@@ -1,5 +1,5 @@
 import { before, after } from "node:test";
-import { chromium } from "playwright";
+import { launchBrowser } from "./test-browser.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 const base = "http://127.0.0.1:" + (process.env.JULEPIN_TEST_PORT || "18681"),
@@ -7,7 +7,7 @@ const base = "http://127.0.0.1:" + (process.env.JULEPIN_TEST_PORT || "18681"),
 let browser;
 before(async () => {
   fs.mkdirSync("test-results/repairs", { recursive: true });
-  browser = await chromium.launch({ channel: "msedge" });
+  browser = await launchBrowser();
 });
 after(async () => {
   await browser?.close();

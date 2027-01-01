@@ -1,7 +1,7 @@
-import { chromium } from "playwright";
+import { launchBrowser } from "./test-browser.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-const browser = await chromium.launch({ channel: "msedge" });
+const browser = await launchBrowser();
 const h = await browser.newPage({ viewport: { width: 1366, height: 768 } }),
   m = await browser.newPage({
     viewport: { width: 390, height: 844 },

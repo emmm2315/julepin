@@ -1,0 +1,94 @@
+name: Julepin CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: julepin-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, test and verify restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: julepin
+          POSTGRES_DB: julepin_ci
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U julepin -d julepin_ci"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Build Vue and React
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          test -s dist/index.html
+      - name: Test Go and build Linux and Windows executables
+        run: |
+          go mod download
+          go mod verify
+          go vet -tags nomsgpack ./...
+          go test -race -count=1 -tags nomsgpack ./...
+          CGO_ENABLED=0 go build -trimpath -tags nomsgpack -ldflags="-s -w" -o "$RUNNER_TEMP/julepin" .
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags nomsgpack -ldflags="-s -w" -o "$RUNNER_TEMP/julepin.exe" .
+      - name: Install the matching Chromium build
+        run: |
+          ./node_modules/.bin/playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Run browser and persistence tests
+        env:
+          JULEPIN_DSN: host=127.0.0.1 port=5432 user=julepin dbname=julepin_ci password=local-ci-only sslmode=disable
+          JULEPIN_ADDR: 127.0.0.1:18681
+          JULEPIN_TEST_PORT: '18681'
+        run: |
+          set -euo pipefail
+          start_app() {
+            "$RUNNER_TEMP/julepin" &
+            app=$!
+            for attempt in {1..30}; do
+              kill -0 "$app"
+              if curl -fsS --max-time 2 http://127.0.0.1:18681/api/v1/events >/dev/null; then
+                return 0
+              fi
+              sleep 1
+            done
+            return 1
+          }
+          stop_app() {
+            if [[ -n "${app:-}" ]]; then
+              kill "$app" 2>/dev/null || true
+              wait "$app" 2>/dev/null || true
+              app=
+            fi
+          }
+          trap stop_app EXIT
+          start_app
+          npm run test:ui
+          stop_app
+          start_app
+          node restart.mjs

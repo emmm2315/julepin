@@ -1,8 +1,8 @@
-import { chromium } from "playwright";
+import { launchBrowser } from "./test-browser.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 fs.mkdirSync("test-results", { recursive: true });
-const browser = await chromium.launch({ channel: "msedge" });
+const browser = await launchBrowser();
 try {
   const base = "http://127.0.0.1:" + (process.env.JULEPIN_TEST_PORT || "18681");
   const host = await browser.newPage({
