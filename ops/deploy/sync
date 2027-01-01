@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+# Installed and reviewed out of band. Never execute a script from a fetched tree as root.
+set -Eeuo pipefail
+umask 077
+root=/opt/julepin
+owner=emmm2315
+repo="$owner/julepin"
+url="https://github.com/$repo.git"
+proxy="${JULEPIN_BUILD_PROXY:-}"
+export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+cd "$root"
+exec 9>"$root/sync.lock"
+flock -n 9 || { echo "A sync is already running"; exit 0; }
+label=org.julepin.project
+network=julepin-private
+appnetwork=julepin-web
+port=18681
+go_image=golang:1.25-alpine
+node_image=node:24-alpine
+pg_image=postgres:17-alpine
+# This existing minimal local image supplies a filesystem only. We override the entrypoint.
+runtime_image=nginx:alpine
+die() { echo "julepin: $*" >&2; exit 1; }
+git_remote() {
+  local px
+  for px in "$proxy" ""; do
+    if timeout 50 git -c core.hooksPath=/dev/null -c http.proxy="$px" -c http.lowSpeedLimit=100 -c http.lowSpeedTime=15 "$@"; then return 0; fi
+  done
+  return 1
+}
+api_get() {
+  curl -fSs --noproxy '*' --connect-timeout 7 --max-time 20 "$1" ||
+    curl -fSs --proxy "$proxy" --connect-timeout 7 --max-time 20 "$1"
+}
+head_sha() {
+  git_remote ls-remote --exit-code "$url" refs/heads/main | awk '$2=="refs/heads/main"{print $1}'
+}
+ci_passed() {
+  local result
+  result=$(api_get "https://api.github.com/repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$1&per_page=1") || return 2
+  jq -e --arg repo "$repo" --arg sha "$1" '
+    .workflow_runs[0] | .head_repository.full_name==$repo and .event=="push" and
+    .head_branch=="main" and .head_sha==$sha and .path==".github/workflows/ci.yml"
+    and .status=="completed" and .conclusion=="success"' <<<"$result" >/dev/null
+}
+owned() {
+  [[ $(docker inspect --type container -f '{{index .Config.Labels "org.julepin.project"}}' "$1" 2>/dev/null) == julepin ]]
+}
+exists() { docker inspect --type container "$1" >/dev/null 2>&1; }
+drop() {
+  if exists "$1"; then
+    owned "$1" || die "Refusing to replace unrelated container $1"
+    docker rm -f "$1" >/dev/null
+  fi
+}
+health() {
+  local base="http://127.0.0.1:$1" index bundle
+  curl -fsS --noproxy '*' --max-time 3 "$base/api/v1/events" | jq -e 'type=="array" and length==0' >/dev/null || return 1
+  index=$(curl -fsS --noproxy '*' --max-time 3 "$base/host") || return 1
+  [[ "$index" == *'<div id="app">'* ]] || return 1
+  bundle=$(grep -Eo '/assets/index-[a-zA-Z0-9_-]+\.js' <<<"$index" | head -n 1) || return 1
+  [[ -n "$bundle" ]] && curl -fsS --noproxy '*' --max-time 3 "$base$bundle" -o /dev/null
+}
+ready() {
+  local attempt
+  for attempt in {1..30}; do
+    if health "$1" 2>/dev/null; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+database() {
+  if ! docker network inspect "$network" >/dev/null 2>&1; then
+    docker network create --internal --label "$label=julepin" "$network" >/dev/null
+  fi
+  [[ $(docker network inspect -f '{{index .Labels "org.julepin.project"}}:{{.Internal}}' "$network") == julepin:true ]] || die "Unexpected database network"
+  # Docker does not publish ports for a container on an internal-only bridge.
+  # Only the web process joins the second bridge. Postgres stays internal.
+  if ! docker network inspect "$appnetwork" >/dev/null 2>&1; then
+    docker network create --label "$label=julepin" "$appnetwork" >/dev/null
+  fi
+  [[ $(docker network inspect -f '{{index .Labels "org.julepin.project"}}:{{.Internal}}' "$appnetwork") == julepin:false ]] || die "Unexpected web network"
+  if ! docker volume inspect julepin-pg >/dev/null 2>&1; then
+    docker volume create --label "$label=julepin" julepin-pg >/dev/null
+  fi
+  [[ $(docker volume inspect -f '{{index .Labels "org.julepin.project"}}' julepin-pg) == julepin ]] || die "Unexpected database volume"
+  if ! exists julepin-db; then
+    docker run -d --pull never --name julepin-db --label "$label=julepin" --restart unless-stopped \
+      --network "$network" --memory 384m --cpus 0.75 --pids-limit 180 \
+      --env-file "$root/private/postgres.env" -v julepin-pg:/var/lib/postgresql/data \
+      --health-cmd='pg_isready -U postgres -d julepin -h 127.0.0.1' --health-interval 10s --health-timeout 3s --health-retries 4 \
+      "$pg_image" >/dev/null
+  fi
+  owned julepin-db || die "Unexpected database container"
+  if [[ $(docker inspect -f '{{.State.Running}}' julepin-db) != true ]]; then docker start julepin-db >/dev/null; fi
+  for attempt in {1..35}; do
+    if docker exec julepin-db pg_isready -h 127.0.0.1 -U postgres -d julepin -q; then break; fi
+    sleep 1
+  done
+  docker exec julepin-db pg_isready -h 127.0.0.1 -U postgres -d julepin -q || die "Database did not start"
+  if [[ $(docker exec -u postgres julepin-db psql -XAt -d julepin -c "SELECT 1 FROM pg_roles WHERE rolname='julepin_app'") != 1 ]]; then
+    docker exec -i -u postgres julepin-db psql -X -q -v ON_ERROR_STOP=1 -d julepin < "$root/private/role.sql"
+  fi
+}
+run_app() {
+  local name=$1 sha=$2 webport=$3 restart=$4
+  [[ "$sha" =~ ^[0-9a-f]{40}$ && -f "$root/releases/$sha/julepin" ]] || return 1
+  docker run -d --pull never --name "$name" --label "$label=julepin" --label "org.opencontainers.image.revision=$sha" \
+    --restart "$restart" --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges \
+    --network "$appnetwork" --network "$network" --read-only --memory 256m --pids-limit 128 --cpus 1 \
+    --log-opt max-size=8m --log-opt max-file=3 -p "127.0.0.1:$webport:18681" \
+    -v "$root/releases/$sha/julepin:/usr/local/bin/julepin:ro" --env-file "$root/private/app.env" \
+    --entrypoint /usr/local/bin/julepin "$runtime_image" >/dev/null
+}
+build() {
+  local sha=$1
+  local release="$root/releases/$sha"
+  if [[ -x "$release/julepin" && -f "$release/SHA256SUMS" ]] && (cd "$release" && sha256sum --check --status SHA256SUMS); then return 0; fi
+  # Never consume the disk space reserved for other services.
+  (( $(df -Pk "$root" | awk 'NR==2 {print $4}') > 2097152 )) || die 'Less than 2 GiB free; keeping current release'
+  [[ ! -e "$release" ]] || die "Unexpected existing release: $sha"
+  if [[ ! -d "$root/source.git" ]]; then git init --quiet --bare "$root/source.git"; fi
+  git_remote -C "$root/source.git" fetch --depth=1 --no-tags --quiet "$url" refs/heads/main
+  [[ $(git -C source.git rev-parse FETCH_HEAD) == "$sha" ]] || die "Branch advanced during fetch"
+  if git -C source.git ls-tree -r "$sha" | awk '$1 !~ /^100(644|755)$/ {bad=1} END {exit !bad}'; then
+    die "Only regular files are allowed in the build tree"
+  fi
+  work=$(mktemp -d "$root/work/build.XXXXXXXX")
+  local src="$work/source"
+  install -d -m 755 "$src" "$work/manifest" "$work/manifest/node_modules"
+  (umask 022; git -C source.git archive "$sha" | tar --no-same-owner -x -C "$src")
+  install -m 644 "$src/go.mod" "$src/go.sum" "$src/package.json" "$src/package-lock.json" "$work/manifest/"
+  for p in modules gocache npm; do
+    install -d -m 750 -o 65532 -g 65532 "$root/cache/$p"
+  done
+  install -d -m 755 -o 65532 -g 65532 "$work/deps" "$work/dist" "$work/out"
+  local -a isolate=(--rm --pull never --user 65532:65532 --security-opt no-new-privileges --cap-drop ALL --pids-limit 220 --cpus 2 --read-only --tmpfs /tmp:rw,exec,size=550m -e HOME=/tmp)
+  local -a fetch=(--network host -e "HTTPS_PROXY=$proxy" -e "HTTP_PROXY=$proxy" -e "https_proxy=$proxy" -e "http_proxy=$proxy" -e NO_PROXY=localhost,127.0.0.1)
+  local -a go_env=(-e GOMAXPROCS=2 -e CGO_ENABLED=0 -e GOTOOLCHAIN=local -e GOMODCACHE=/mod -e GOCACHE=/build-cache)
+  echo "Downloading lockfile dependencies for $sha"
+  docker run "${isolate[@]}" "${fetch[@]}" --memory 800m "${go_env[@]}" \
+    -v "$work/manifest:/work:ro" -v "$root/cache/modules:/mod" -w /work \
+    -e GOPROXY=https://proxy.golang.org "$go_image" go mod download
+  docker run "${isolate[@]}" "${fetch[@]}" --memory 700m \
+    -v "$work/manifest:/work:ro" -v "$work/deps:/work/node_modules" -v "$root/cache/npm:/npm" -w /work \
+    "$node_image" npm ci --ignore-scripts --no-audit --no-fund --cache=/npm --prefer-offline --fetch-retries=2 --fetch-timeout=45000
+  echo "Building frontend without network access"
+  docker run "${isolate[@]}" --network none --memory 1152m -v "$src:/source:ro" \
+    -v "$work/deps:/deps/node_modules" -v "$work/dist:/dist" "$node_image" sh -ec '
+      mkdir /tmp/web
+      cd /tmp/web
+      cp -R /source/. .
+      ln -s /deps/node_modules node_modules
+      npm run build -- --outDir /dist
+      test -s /dist/index.html'
+  echo "Verifying and building Go without network access"
+  docker run "${isolate[@]}" --network none --memory 1472m "${go_env[@]}" \
+    -e GOPROXY=off -v "$root/cache/modules:/mod:ro" -v "$root/cache/gocache:/build-cache" \
+    -v "$src:/src:ro" -v "$work/dist:/src/dist:ro" -v "$work/out:/out" -w /src "$go_image" sh -ec '
+      go mod verify
+      go vet -tags nomsgpack ./...
+      go test -count=1 -tags nomsgpack ./...
+      go build -mod=readonly -tags nomsgpack -trimpath -ldflags="-s -w" -o /out/julepin .'
+  [[ -f "$work/out/julepin" && ! -L "$work/out/julepin" && -x "$work/out/julepin" ]] || die 'Missing build result'
+  install -d -m 755 "$work/bundle"
+  install -m 755 "$work/out/julepin" "$work/bundle/julepin"
+  (cd "$work/bundle"; sha256sum julepin > SHA256SUMS)
+  mv -T "$work/bundle" "$release"
+}
+backup_db() {
+  local name="$root/backups/$(date -u +%Y%m%d-%H%M%S).dump"
+  docker exec -u postgres julepin-db pg_dump -Fc -d julepin > "$name.part"
+  docker exec -i -u postgres julepin-db pg_restore -l < "$name.part" >/dev/null
+  mv "$name.part" "$name"
+  echo "Database snapshot catalog verified: $(basename "$name")"
+}
+activate() {
+  local sha=$1 last=$2 canary_port
+  if exists julepin-app && ! owned julepin-app; then die 'Unrelated app container'; fi
+  database
+  if [[ -n "$last" && "$sha" != "$last" ]]; then backup_db; fi
+  drop julepin-check
+  canary=1
+  run_app julepin-check "$sha" "" no
+  canary_port=$(docker inspect -f '{{(index (index .NetworkSettings.Ports "18681/tcp") 0).HostPort}}' julepin-check)
+  ready "$canary_port" || die "Candidate failed its API or UI probe"
+  drop julepin-check
+  canary=0
+  if [[ "$mode" = sync ]]; then
+    [[ $(head_sha) == "$sha" ]] || die 'Branch advanced, keeping current version'
+  fi
+  if [[ "$mode" = sync && -e paused ]]; then echo "Paused before switch"; return 0; fi
+  drop julepin-app
+  if ! run_app julepin-app "$sha" "$port" unless-stopped || ! ready "$port"; then
+    drop julepin-app
+    if [[ -n "$last" ]]; then
+      run_app julepin-app "$last" "$port" unless-stopped
+      ready "$port" || die 'Rollback health check failed'
+    fi
+    die 'Activation failed; original version retained'
+  fi
+  if [[ -n "$last" && "$last" != "$sha" ]]; then ln -sfn "$root/releases/$last" previous; fi
+  ln -sfn "$root/releases/$sha" current
+  echo "Activated $sha on loopback port $port"
+}
+mode=${1:-sync}
+work=;canary=0
+cleanup() {
+  if [[ $canary = 1 ]]; then drop julepin-check; fi
+  if [[ "$work" == "$root"/work/build.???????? && -d "$work" && ! -L "$work" ]]; then
+    rm -rf -- "$work"
+  fi
+}
+trap cleanup EXIT
+last=
+if [[ -L current ]]; then
+  last=$(basename "$(readlink current)")
+  [[ "$last" =~ ^[a-f0-9]{40}$ ]] || die 'Invalid active version'
+fi
+if [[ "$mode" = rollback ]]; then
+  [[ -L previous ]] || die "No previous release"
+  sha=$(basename "$(readlink previous)")
+  [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || die 'Invalid previous version'
+  (cd "$root/releases/$sha"; sha256sum --check --status SHA256SUMS)
+  touch paused
+  activate "$sha" "$last"
+  exit
+fi
+[[ "$mode" = sync ]] || die 'Expected sync or rollback'
+if [[ -e paused ]]; then echo 'Paused'; exit 0; fi
+sha=$(head_sha)
+[[ "$sha" =~ ^[a-f0-9]{40}$ ]] || die 'Unable to determine main revision'
+if [[ "$sha" = "$last" ]] && owned julepin-app && [[ $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' julepin-app) == "$sha" ]] && health "$port" 2>/dev/null; then
+  echo "Current $sha is healthy"; exit 0
+fi
+ci_passed "$sha" || {
+  rc=$?
+  [[ "$rc" == 1 ]] || die 'Failed to query GitHub CI'
+  echo "Waiting for successful main push CI for $sha"; exit 0
+}
+echo "Verified main push CI for $sha"
+build "$sha"
+activate "$sha" "$last"

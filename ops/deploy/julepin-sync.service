@@ -1,0 +1,17 @@
+[Unit]
+Description=Verify, build and deploy Julepin from successful main pushes
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/julepin
+EnvironmentFile=-/etc/default/julepin-sync
+ExecStart=/opt/julepin/bin/sync
+TimeoutStartSec=20min
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+PrivateTmp=true
+ProtectHome=true

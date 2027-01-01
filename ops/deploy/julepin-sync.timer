@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for verified Julepin releases
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=3min
+RandomizedDelaySec=15s
+Unit=julepin-sync.service
+
+[Install]
+WantedBy=timers.target
