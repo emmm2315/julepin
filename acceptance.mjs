@@ -1,3 +1,4 @@
+import { checkAmounts, reviewBill } from "./test-browser.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -92,7 +93,6 @@ async function sampleFees(p) {
   await click(p, "确认小票并分账");
   await click(p, "下一步：分摊优惠");
   await p.locator(".cards").first().waitFor();
-  await p.locator(".options summary").click();
   return +p.url().split("/").at(-1);
 }
 
@@ -100,41 +100,49 @@ for (const kind of ["一次填入", "逐键输入"])
   test("A02 " + kind + "后跨步及刷新仍阻止无效优惠发布", async (t) => {
     const p = await page(t);
     const id = await sampleFees(p);
+    await click(p, "高级费用");
     const discount = p.getByLabel("优惠（元）").first();
     if (kind === "一次填入") await discount.fill("20.999");
     else {
       await discount.fill("");
       await discount.pressSequentially("20.999", { delay: 25 });
     }
-    await click(p, "确认并生成结算账单");
+    assert(await p.getByRole("button", { name: "应用并试算" }).isDisabled());
+    await p.keyboard.press("Escape");
+    assert(
+      await p.getByRole("button", { name: "确认并生成结算账单" }).isDisabled(),
+    );
     assert.equal(await p.locator("dialog[open]").count(), 0);
     await click(p, "返回调整分账");
     await p.getByText(/费用中有未修正的金额/).waitFor();
     await click(p, "下一步：分摊优惠");
+    await click(p, "定位错误");
     assert.equal(await discount.inputValue(), "20.999");
     await p.reload();
     await click(p, "返回修正费用");
-    assert.equal(await discount.inputValue(), "20.999");
-    await click(p, "确认并生成结算账单");
-    await p.locator(".options[open] input:focus").waitFor();
+    assert(
+      await p.getByRole("button", { name: "确认并生成结算账单" }).isDisabled(),
+    );
     assert.equal(await p.locator("dialog[open]").count(), 0);
+    await click(p, "定位错误");
+    await p.locator("dialog input:focus").waitFor();
+    assert.equal(await discount.inputValue(), "20.999");
     assert.equal((await read(p, id)).Bills, null);
     await shot(p, kind === "一次填入" ? "a02-paste" : "a02-typing");
     if (kind === "一次填入")
       await p
-        .locator(".fees-page .field-error.row")
+        .locator("dialog .field-error")
         .first()
         .screenshot({ path: "test-results/repairs/a02-restore.png" });
     await discount.fill("20.99");
-    await click(p, "确认并生成结算账单");
-    await p
-      .locator("dialog[open]")
-      .screenshot({
-        path:
-          "test-results/repairs/a02-final-" +
-          (kind === "一次填入" ? "paste" : "typing") +
-          ".png",
-      });
+    await click(p, "应用并试算");
+    await reviewBill(p);
+    await p.locator("dialog[open]").screenshot({
+      path:
+        "test-results/repairs/a02-final-" +
+        (kind === "一次填入" ? "paste" : "typing") +
+        ".png",
+    });
     const value = await save(p, "发布账单", "publish");
     assert.equal(value.Bills[0].Discount, 2099);
     assert.equal(
@@ -147,15 +155,19 @@ test("A02 多个错误各自恢复，不能在分账页绕过校验保存", asyn
   const p = await page(t, 390);
   const id = await sampleFees(p);
   const before = await read(p, id);
+  await click(p, "高级费用");
   await p.getByLabel("优惠（元）").first().fill("40.000");
   await p.getByLabel("附加费（元，均摊）").fill("");
+  await p.keyboard.press("Escape");
   await click(p, "返回调整分账");
   await click(p, "保存草稿");
   await p.getByText(/2 处待修正/).waitFor();
   assert.equal((await read(p, id)).Revision, before.Revision);
   await click(p, "恢复优惠为 ¥40.00");
   await p.getByText(/1 处待修正/).waitFor();
+  await click(p, "定位错误");
   assert.equal(await p.getByLabel("附加费（元，均摊）").inputValue(), "");
+  await p.keyboard.press("Escape");
   await click(p, "恢复附加费为 ¥0.00");
   const v = await save(p, "保存草稿", "draft");
   assert.equal(v.Draft.Discount, 4000);
@@ -193,7 +205,7 @@ test("A03 已收齐后同额换菜，个人可复核且归档受服务端保护"
   }
   await click(h, "下一步：分摊优惠");
   await h.getByLabel("改账原因").fill("对调两人的消费明细");
-  await click(h, "确认并生成结算账单");
+  await reviewBill(h);
   const latest = await save(h, "发布账单", "publish");
   assert.deepEqual(latest.Bills[1].Due, [2000, 2000]);
   assert.deepEqual(latest.Ledger, paid.Ledger);
@@ -264,8 +276,9 @@ test("A04 三人均分三十道菜，两端按分轮换且手动优先人可切�
   );
   for (const k of [0, 1, 2, 4, 28, 29]) {
     await h.locator(".desk button.dish").nth(k).click();
-    assert.deepEqual(
-      await h.locator(".player strong.orange").allTextContents(),
+    await checkAmounts(
+      h,
+      ".player strong.orange",
       preview.Shares[k].map(format),
     );
   }
@@ -273,26 +286,32 @@ test("A04 三人均分三十道菜，两端按分轮换且手动优先人可切�
   const totals = h.locator(".cards article h2");
   await totals.nth(2).waitFor();
   assert.deepEqual(await totals.allTextContents(), expected.map(format));
-  await h.locator(".options summary").click();
+  await click(h, "高级费用");
   const extra = h.getByLabel("尾差优先顺序");
   await extra.selectOption("2");
-  await totals.nth(2).waitFor();
+  await click(h, "应用并试算");
+  await checkAmounts(h, ".cards article h2", [9990, 10020, 9990].map(format));
   assert.deepEqual(
     await totals.allTextContents(),
     [9990, 10020, 9990].map(format),
   );
   await click(h, "返回调整分账");
+  await checkAmounts(
+    h,
+    ".player .who p",
+    [9990, 10020, 9990].map((c) => "全桌累计 " + format(c)),
+  );
   assert.deepEqual(
     await gross(),
     [9990, 10020, 9990].map((c) => "全桌累计 " + format(c)),
   );
   await click(h, "下一步：分摊优惠");
-  await h.locator(".options summary").click();
+  await click(h, "高级费用 · 已设");
   await extra.selectOption("0");
-  await totals.nth(2).waitFor();
-  await h.locator(".options summary").click();
+  await click(h, "应用并试算");
+  await checkAmounts(h, ".cards article h2", expected.map(format));
   await shot(h, "a04-balanced");
-  await click(h, "确认并生成结算账单");
+  await reviewBill(h);
   const value = await save(h, "发布账单", "publish");
   assert.deepEqual(value.Bills[0].Due, expected);
   assert.deepEqual(value.Bills[0].Shares, preview.Shares);
@@ -452,22 +471,27 @@ test("A05 五人示例回执中断也能恢复同一场练习", async (t) => {
 test("A02 改账暂存时仅有一个错误金额，回到收款并刷新后仍能找回", async (t) => {
   const p = await page(t);
   await sampleFees(p);
-  await click(p, "确认并生成结算账单");
+  await reviewBill(p);
   const e = await save(p, "发布账单", "publish");
   await click(p, "修改分摊");
   await click(p, "下一步：分摊优惠");
-  await p.locator(".options summary").click();
+  await click(p, "高级费用");
   await p.getByLabel("每人餐位费").fill("1.500");
+  await p.keyboard.press("Escape");
   await click(p, "返回收款");
   await p.reload();
   await click(p, "继续改账");
   await click(p, "返回修正费用");
-  assert.equal(await p.getByLabel("每人餐位费").inputValue(), "1.500");
   await p.getByLabel("改账原因").fill("补记餐位");
-  await click(p, "确认并生成结算账单");
+  assert(
+    await p.getByRole("button", { name: "确认并生成结算账单" }).isDisabled(),
+  );
   assert.equal(await p.locator("dialog[open]").count(), 0);
+  await click(p, "定位错误");
+  assert.equal(await p.getByLabel("每人餐位费").inputValue(), "1.500");
   await p.getByLabel("每人餐位费").fill("1.50");
-  await click(p, "确认并生成结算账单");
+  await click(p, "应用并试算");
+  await reviewBill(p);
   const next = await save(p, "发布账单", "publish");
   assert.equal(next.Bills.length, 2);
   assert.deepEqual(next.Bills[0], e.Bills[0]);

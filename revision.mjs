@@ -1,4 +1,4 @@
-import { launchBrowser } from "./test-browser.mjs";
+import { launchBrowser, reviewBill } from "./test-browser.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 fs.mkdirSync("test-results", { recursive: true });
@@ -86,20 +86,22 @@ try {
   await click("放大查看");
   await shot("zoom");
   await click("返回核对");
-  assert(await host.getByText("确认小票并分账").isDisabled());
+  await host.getByText("先确认上方高亮金额").waitFor();
+  assert.equal(await host.getByText("确认小票并分账").count(), 0);
   await click("按原票修正酒水为 ¥76");
   await click("拆瓶分配");
   await host.screenshot({ path: "test-results/receipt.png", fullPage: true });
   await click("确认小票并分账");
-  await host.getByText("自动分完").waitFor();
-  await click("自动分完");
+  await host.getByText(/先分完「精酿啤酒」/).click();
+  await click("一键补齐");
   await shot("bottles");
   await click("3 : 1");
-  await click("自动分完");
+  await click("恢复默认（各 2 瓶）");
   await host.locator(".bottles button").first().click();
-  await click("自动分完");
-  await host.getByText("也喝了").first().click();
+  await click("恢复默认（各 2 瓶）");
+  await host.getByRole("button", { name: "林一也喝了" }).click();
   await click("确认也喝了");
+  await host.locator('.player[data-drop-member="0"]').waitFor();
   await host
     .getByText(/撤销 1|撤销 [0-9]/)
     .first()
@@ -127,17 +129,20 @@ try {
   await host.reload();
   await click("下一步：分摊优惠");
   await host.locator(".cards article").nth(4).waitFor();
-  await click("更换优惠");
+  await host.getByRole("button", { name: "更换优惠" }).click();
   await shot("coupon");
   await click("一键选最优");
-  await host.getByText("−¥45.36", { exact: true }).waitFor();
+  await host
+    .locator(".p09-coupon-under.is-revealed")
+    .getByText("−¥45.36", { exact: true })
+    .waitFor();
   await click("调单价");
   await shot("seat");
   await click("应用餐位费 ¥7.50");
   await click("调单价");
   await click("关闭餐位费");
-  await click("更换优惠");
-  await click("满 300 减 40");
+  await host.getByRole("button", { name: "更换优惠" }).click();
+  await host.getByRole("dialog").getByText("满 300 减 40").click();
   await click("尾差与彩蛋");
   await shot("egg");
   await click("自定义彩蛋");
@@ -150,7 +155,7 @@ try {
   await host.locator(".cards article").nth(4).waitFor();
   await host.locator(".wall").screenshot({ path: "test-results/wall.png" });
   await shot("fees");
-  await click("确认并生成结算账单");
+  await reviewBill(host);
   await shot("publish");
   await click("发布账单");
   await host.getByText("结算与收款").waitFor();

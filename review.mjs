@@ -1,3 +1,4 @@
+import { checkAmounts, reviewBill } from "./test-browser.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -14,18 +15,23 @@ import {
 async function sample(p) {
   await p.goto(base + "/host");
   await click(p, "载入五人示例");
-  await p.locator(".ticketlist button").nth(5).waitFor();
+  await p.locator("button.ticketrow").nth(5).waitFor();
   return +p.url().split("/").at(-1);
 }
 test("HE01: two offsetting prices require separate review before splitting", async (t) => {
   const p = await page(t);
   const id = await sample(p);
   await p.locator(".ticketlist button").first().click();
-  await click(p, "修改金额");
-  await p.locator("dialog .dial input").fill("66");
+  await p.keyboard.type("66");
   await click(p, "完成");
-  await p.getByText(/仍有 2 项待核对/).waitFor();
-  assert.equal(await p.getByText("已核对一致", { exact: true }).count(), 0);
+  await p.getByText(/合计相符，4 项已自动核对 · 2 项待确认/).waitFor();
+  await p.getByText(/其余 5 项 · 1 项待核对/).waitFor();
+  assert.doesNotMatch(
+    await p.locator("body").innerText(),
+    /唯一待确认|已自动核对无误|均与预点菜清单一致|可直接进入分账/,
+  );
+  assert.match(await p.locator(".focusline").innerText(), /本项待确认/);
+  await shot(p, "offset-prices");
   await click(p, "核对差异（2）");
   const boxes = p.locator("dialog input[type=checkbox]");
   assert.equal(await boxes.count(), 2);
@@ -52,18 +58,21 @@ test("HE08: repeated dishes retain identity after edit, removal and undo", async
   const second = h.locator("button.ticketrow").nth(1);
   await second.click();
   assert.equal(await h.locator(".ticketrow.lit").count(), 1);
-  assert.match(await h.locator(".focusline .band").innerText(), /42.00/);
-  await click(h, "修改金额");
-  await h.locator("dialog").getByLabel("菜名").fill("菌菇拼盘加量");
+  const modal = h.getByRole("dialog");
+  assert.match(await modal.innerText(), /小票原件 ¥42\.00/);
+  await modal.locator("summary").click();
+  await modal.getByLabel("菜名").fill("菌菇拼盘加量");
   await click(h, "完成");
   await h.locator("button.ticketrow").first().click();
+  assert.equal(await h.getByLabel("行内修改金额").inputValue(), "28.00");
+  await click(h, "取消");
   await second.click();
-  assert.match(await h.locator(".focusline").innerText(), /加量/);
-  await click(h, "修改金额");
+  assert.match(await modal.innerText(), /加量/);
   await click(h, "删除");
+  assert.equal(await h.locator(".ticketlist button").count(), 0);
   await click(h, "撤销");
   await second.click();
-  assert.match(await h.locator(".focusline").innerText(), /加量/);
+  assert.match(await modal.innerText(), /加量/);
   assert.equal(await h.locator(".ticketrow.lit").count(), 1);
   await shot(h, "duplicate");
 });
@@ -299,31 +308,36 @@ test("HE09/16: reveal hidden invalid fees, distinguish savings from net differen
   const p = await page(t);
   await workspace(p);
   await click(p, "下一步：分摊优惠");
-  await p.getByText("更换优惠", { exact: true }).click();
+  await click(p, "更换优惠");
   await p.locator("dialog").getByText("团购立减券", { exact: true }).click();
   await p.getByText("调单价", { exact: true }).click();
   await click(p, "应用餐位费 ¥7.50");
   await p.getByText("结账抹零", { exact: true }).click();
   await p.locator(".cards").waitFor();
+  await checkAmounts(p, ".dark h1", ["¥355.00"]);
   const panel = await p.locator(".dark").innerText();
   assert.match(panel, /355.00/);
   assert.match(panel, /30.50/);
   assert.match(panel, /较菜价少付 ¥23.00/);
-  const title = p.locator(".options summary");
+  const title = p.getByRole("button", { name: /^高级费用/ });
   await title.click();
   const value = p.getByLabel("优惠（元）").first();
   await value.fill("20.990");
-  await title.click();
+  await p.keyboard.press("Escape");
   assert.match(await title.innerText(), /1 处待修正/);
   await shot(p, "hidden");
-  await click(p, "确认并生成结算账单");
-  await p.locator(".options[open] input:focus").waitFor();
-  assert(await value.evaluate((el) => el === document.activeElement));
+  assert(
+    await p.getByRole("button", { name: "确认并生成结算账单" }).isDisabled(),
+  );
   assert.equal(await p.locator("dialog").count(), 0);
+  await click(p, "定位错误");
+  await p.locator("dialog input:focus").waitFor();
+  assert(await value.evaluate((el) => el === document.activeElement));
+  assert.equal(await value.inputValue(), "20.990");
   await value.fill("20.99");
-  await p.locator(".cards").waitFor();
+  await click(p, "应用并试算");
   assert.doesNotMatch(await title.innerText(), /待修正/);
-  await click(p, "确认并生成结算账单");
+  await reviewBill(p);
   await p.getByRole("button", { name: "发布账单" }).waitFor();
 });
 
@@ -339,12 +353,13 @@ test("HE12: keyboard users can identify the source and target of a transfer and 
     .waitFor();
   await plus.press("Space");
   await p
-    .locator(".tray [role=status]")
+    .locator(".p08-floating-toast[role=status]")
     .filter({ hasText: /小明现有 3 瓶/ })
     .waitFor();
   await p.locator(".toast").waitFor({ state: "hidden" });
   await shot(p, "step");
   await p.keyboard.press("Control+z");
+  await checkAmounts(p, ".player strong.orange", ["¥38.00", "¥38.00"]);
   assert.equal(
     await p
       .locator(".player strong.orange")
@@ -360,7 +375,7 @@ test("HE11: financial controls and per-person details fit small viewports", asyn
   await p.locator(".cards article").nth(4).waitFor();
   assert.equal(await p.locator(".tray").isVisible(), false);
   await p.locator(".toast").waitFor({ state: "hidden" });
-  for (const width of [1366, 1280, 1024, 768, 390, 360]) {
+  for (const width of [1366, 1280, 1024, 768, 390, 360, 320]) {
     const height = width > 768 ? 768 : 844;
     await p.setViewportSize({ width, height });
     const dims = await p.locator(".fees-page").evaluate((root) => {

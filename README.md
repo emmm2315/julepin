@@ -95,7 +95,8 @@ Pop-Location
 
 推荐使用独立测试库。这些测试会写入测试聚会。运行服务后，安装了 Microsoft Edge 的电脑上可执行 `npm run test:ui`。默认访问 127.0.0.1:18681。测试其他本机端口时设置 `JULEPIN_TEST_PORT`，与实际启动网址中的端口一致。
 
-- `node --test review.mjs members.mjs acceptance.mjs` 检查首轮交互走查、旧草稿恢复、邀请、投票、移动端表单、版本冲突、个人账单和首页分类。可用 `node --test acceptance.mjs` 单独执行 A01–A05。通用的会话与数据准备逻辑在 `ui-fixture.mjs`。
+- `node --test review.mjs members.mjs acceptance.mjs linkage.mjs` 检查首轮交互走查、旧草稿恢复、邀请、投票、移动端表单、版本冲突、个人账单和首页分类。可用 `node --test acceptance.mjs` 单独执行 A01–A05。通用的会话与数据准备逻辑在 `ui-fixture.mjs`。
+- `node --test linkage.mjs` 单独验证核票到发布的联动，包括非法金额、增删明细、转瓶、拖放取消、试算延迟与中断、对比失败、换券及抹零。发布时逐人比对确认窗和服务端账单，并核对草稿与版本。
 - `go test -count=1 -v -tags nomsgpack ./...` 包含 1,728 组费用组合测试，验证个人构成、行金额、优惠、附加费和总额。另测连续均分、交错参与组、已收账单复核及资料合并。
 - 其他三个脚本分别验证示例与拖放、五会话改账退款、双会话从发起到归档。页面测试使用虚构身份，有些场景由接口准备数据。
 

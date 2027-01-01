@@ -1,4 +1,4 @@
-import { launchBrowser } from "./test-browser.mjs";
+import { checkAmounts, launchBrowser, reviewBill } from "./test-browser.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 const browser = await launchBrowser();
@@ -88,32 +88,48 @@ try {
   await h.locator(".draft-banner").waitFor();
   assert.equal(await h.getByLabel("单价").nth(1).inputValue(), "19");
   await click(h, "保存订单并核票");
-  await fill(h, "票面总额", "99");
-  assert(await h.getByText("确认小票并分账").isDisabled());
-  await fill(h, "票面总额", "98.91");
+  const setTotal = async (amount) => {
+    await h.getByRole("button", { name: "校准票面总额" }).click();
+    await h.keyboard.type(amount);
+    await click(h, "应用票面总额");
+  };
+  await setTotal("99");
+  await h.getByText(/少了 ¥0.09/).waitFor();
+  assert.equal(await h.getByText("确认小票并分账").count(), 0);
+  await setTotal("98.91");
   await click(h, "确认小票并分账");
-  await click(h, "按份分配");
-  assert(await h.getByText("下一步：分摊优惠").isDisabled());
-  await click(h, "＋");
+  await click(h, "切换为按份分配");
+  await h
+    .getByRole("button", { name: /减少 1 份/ })
+    .first()
+    .click();
+  await h.getByText(/先分完「/).waitFor();
+  assert.equal(await h.getByText("下一步：分摊优惠").count(), 0);
+  await h
+    .getByRole("button", { name: /增加 1 份/ })
+    .first()
+    .click();
+  await h.getByText("下一步：分摊优惠").waitFor();
   await click(h, "返回核票");
   await click(h, "确认小票并分账");
-  await click(h, "改为均分");
+  await click(h, "切换为按人均分");
   await click(h, "按人核对");
   await h.locator(".plate button").nth(1).click();
   assert.match(await h.locator(".personal").innerText(), /不喝酒/);
   await shot(h, "split");
   await click(h, "按菜分配");
   await click(h, "下一步：分摊优惠");
-  await click(h, "自定义优惠、附加费与收款说明");
+  await click(h, "高级费用");
   await fill(h, "优惠（元）", "110");
-  assert(await h.getByText("试算分账").isDisabled());
+  assert(await h.getByText("应用并试算").isDisabled());
   await fill(h, "优惠（元）", "10");
   await fill(h, "每人餐位费", "2");
   await h.getByLabel("商家抹零").selectOption({ label: "抹去角和分" });
-  await h.locator(".cards").waitFor();
-  await h.getByText(/个人应付 ·/).click();
+  await click(h, "应用并试算");
+  await checkAmounts(h, ".dark h1", ["¥92.00"]);
+  await h.locator(".cards details summary").first().click();
   assert.match(await h.locator(".dark").innerText(), /92.00/);
-  await click(h, "确认并生成结算账单");
+  await reviewBill(h);
   await click(h, "发布账单");
   await m.getByText("个人凭证", { exact: false }).waitFor();
   await shot(m, "bill");

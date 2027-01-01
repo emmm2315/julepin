@@ -1,3 +1,4 @@
+import { reviewBill } from "./test-browser.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -388,8 +389,9 @@ test("改账草稿跨步骤和刷新恢复，合并另一窗口的变更不改�
   await click(h, "下一步：分摊优惠");
   const cause = h.getByLabel("改账原因");
   await cause.fill("补录每人三元五角的餐位费");
-  await h.locator(".options summary").click();
+  await click(h, "高级费用");
   await h.getByLabel("每人餐位费").fill("3.5");
+  await click(h, "应用并试算");
   await click(h, "返回调整分账");
   await click(h, "下一步：分摊优惠");
   assert.equal(await cause.inputValue(), "补录每人三元五角的餐位费");
@@ -407,9 +409,11 @@ test("改账草稿跨步骤和刷新恢复，合并另一窗口的变更不改�
   await click(h, "继续改账");
   await click(h, "下一步：分摊优惠");
   assert.equal(await cause.inputValue(), "补录每人三元五角的餐位费");
+  await click(h, "高级费用");
   assert.equal(await h.getByLabel("每人餐位费").inputValue(), "3.5");
   assert.equal(await h.getByLabel("优惠（元）").inputValue(), "1");
-  await click(h, "确认并生成结算账单");
+  await click(h, "应用并试算");
+  await reviewBill(h);
   const result = await submit(h, "发布账单", "publish");
   assert.equal(result.Bills.length, 3);
   assert.equal(result.Members[1].Paid, 1000);
@@ -429,7 +433,7 @@ test("改账意见冲突先选版本，归档前明确处理未提交的草稿",
   await h.goto(url);
   await click(h, "修改分摊");
   await click(h, "下一步：分摊优惠");
-  await h.locator(".options summary").click();
+  await click(h, "高级费用");
   await h.getByLabel("每人餐位费").fill("3");
   await send(h, "publish", {
     Draft: { ...Draft, SeatFee: 400 },
@@ -464,25 +468,32 @@ test("重选同一优惠和餐位档位只清除相应的金额错误", async (t
   await click(h, "按原票修正酒水为 ¥76");
   await click(h, "确认小票并分账");
   await click(h, "下一步：分摊优惠");
-  await h.locator(".options summary").click();
+  await click(h, "高级费用");
   const discount = h.getByLabel("优惠（元）").first();
   const extra = h.getByLabel("附加费（元，均摊）");
   await extra.fill("3.999");
   await discount.fill("40.000");
-  await h.getByText("更换优惠", { exact: true }).click();
+  await h.keyboard.press("Escape");
+  await click(h, "更换优惠");
   await h.locator("dialog").getByText("满 300 减 40", { exact: true }).click();
+  await click(h, "定位错误");
   assert.equal(await discount.inputValue(), "40");
   assert.equal(await extra.inputValue(), "3.999");
   assert.equal(await extra.evaluate((el) => el.validity.valid), false);
   await extra.fill("3.99");
-  await h.getByText("调单价", { exact: true }).click();
-  const seat = h.locator("dialog").getByLabel("每人餐位费");
+  const seat = h.getByLabel("每人餐位费");
   await seat.fill("1.555");
+  assert(!(await seat.evaluate((el) => el.validity.valid)));
+  await h.keyboard.press("Escape");
+  await h.getByText("调单价", { exact: true }).click();
   await click(h, "¥1.5/人");
+  await click(h, "应用餐位费 ¥7.50");
+  await byButton(h, "高级费用 · 已设").click();
   assert.equal(await seat.inputValue(), "1.5");
   assert(await seat.evaluate((el) => el.validity.valid));
-  await click(h, "应用餐位费 ¥7.50");
-  await click(h, "确认并生成结算账单");
+  assert.equal(await extra.inputValue(), "3.99");
+  await click(h, "应用并试算");
+  await reviewBill(h);
   await byButton(h, "发布账单").waitFor();
 });
 
